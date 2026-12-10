@@ -4,18 +4,22 @@ Replaces the camera picture with a 3D chase-camera scene drawn only from what th
 driving model and radar output: a soft grey world, the road surface with white lane
 lines (dashed, faded by confidence) and subtle edges, the planned path as a glowing
 blue ribbon, shaded car models for the ego car, the lead (highlighted), the second
-lead, qualified adjacent-lane cars and nearby radar tracks, a stop bar and banner
-while Enhanced Stop is braking or holding, blind spots, blinkers, lane-change intent
+lead, qualified adjacent-lane cars and nearby radar tracks, an Enhanced Stop cue (stop
+bar, roadside traffic light or stop sign, and banner), blind spots, blinkers, lane-change intent
 and, when parked or creeping, the factory parking sensors.
 
 Read-only: it only consumes published messages and never feeds back into control.
 """
+import time
+
 import numpy as np
 from openpilot.starpilot.ui.raylib import rl
 from openpilot.cereal import log, messaging
 
 from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
   MAX_SCENE_DISTANCE,
+  STOP_KIND_LIGHT,
+  STOP_KIND_SIGN,
   TESLA_BLUE,
   CarModel,
   SceneProjection,
@@ -30,13 +34,18 @@ from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
   mix_rgb,
   model_stop_point,
   nearest_tracks,
+  octagon_points,
   path_palette,
   quad_triangles,
+  raylib_triangle,
   road_edge_alpha,
+  roadside_lateral,
+  roadside_post,
   shade_rgb,
   smooth_series,
-  stop_banner_text,
+  stop_cue,
 )
+from openpilot.selfdrive.ui.mici.onroad.model_scene_messages import IdleSubMaster
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.shader_polygon import Gradient, draw_polygon
@@ -64,6 +73,12 @@ BLINDSPOT_FILL = rl.Color(232, 52, 44, 105)
 BLINDSPOT_EDGE = rl.Color(255, 70, 60, 220)
 STOP_COLOR = rl.Color(226, 36, 48, 255)
 STOP_BAR = rl.Color(226, 36, 48, 230)
+SIGN_WHITE = rl.Color(246, 246, 246, 255)
+SIGN_POLE = rl.Color(70, 74, 80, 255)
+LIGHT_HOUSING = rl.Color(28, 30, 34, 255)
+LAMP_RED = rl.Color(255, 52, 44, 255)
+LAMP_RED_GLOW = rl.Color(255, 52, 44, 80)
+LAMP_OFF = rl.Color(64, 66, 70, 255)
 LABEL_BG = rl.Color(24, 27, 32, 190)
 BANNER_BG = rl.Color(24, 27, 32, 215)
 GLASS = rl.Color(36, 42, 52, 255)
@@ -101,6 +116,8 @@ OVERRIDE_RGB = (137, 146, 141)
 EXPERIMENTAL_RGB = (218, 111, 37)
 # Services the shared UI SubMaster does not carry; polled only while this view is drawn.
 SCENE_SERVICES = ("starpilotRadarState", "radarTracks")
+SIGN_POLE_HEIGHT = 2.6       # m, stop sign centre
+LIGHT_POLE_HEIGHT = 3.2      # m, traffic light housing bottom
 
 
 def status_rgb(status, experimental: bool):
@@ -164,13 +181,19 @@ class ModelSceneRenderer(Widget):
     self._palettes: dict = {}
     self._last_t: float | None = None
     self._odometer = 0.0
-    self._scene_sm = None
+    # Released by a per-frame tick once the scene has not been drawn for a while.
+    self._scene_subs = IdleSubMaster(SCENE_SERVICES, messaging.SubMaster, clock=time.monotonic,
+                                     on_acquire=lambda: gui_app.add_nav_stack_tick(self._release_idle_messages))
 
   def _scene_messages(self):
-    if self._scene_sm is None:
-      self._scene_sm = messaging.SubMaster(list(SCENE_SERVICES))
-    self._scene_sm.update(0)
-    return self._scene_sm
+    sm = self._scene_subs.get()
+    sm.update(0)
+    return sm
+
+  def _release_idle_messages(self):
+    # Runs every frame (also while another view is shown); stays registered, as removing a
+    # tick from inside the tick loop would skip the next one.
+    self._scene_subs.release_if_idle()
 
   @staticmethod
   def _fresh(sm, service: str) -> bool:
@@ -257,7 +280,7 @@ class ModelSceneRenderer(Widget):
     self._draw_ego(car_state)
     self._draw_parking_sensors(sm, v_ego)
     if stop is not None:
-      self._draw_stop_banner(rect, *stop)
+      self._draw_stop_banner(rect, stop)
 
     self._lead_smoother.prune(now)
     self._track_smoother.prune(now)
@@ -333,26 +356,69 @@ class ModelSceneRenderer(Widget):
       draw_polygon(rect, core, gradient=Gradient(start=(0.0, 1.0), end=(0.0, horizon_frac),
                                                  colors=[_rgba(core_rgb, 40), _rgba(core_rgb, 215)], stops=[0.0, 1.0]))
 
-  def _draw_stop_cue(self, rect: rl.Rectangle, sm):
-    """Stop bar where the model plans to stop, while Enhanced Stop is braking or holding.
+  def _draw_stop_cue(self, rect: rl.Rectangle, sm) -> str | None:
+    """Enhanced Stop cue: stop bar, a roadside traffic light / stop sign, and the banner text.
 
-    Stable publishes only the force-stop state (not the light/sign class or a stop
-    distance), so the bar sits at the model's planned stop point and the banner reads
-    "Stopping". Returns banner info or None.
+    Shown whenever the plan publishes a stop kind (a light approach included) or forces a
+    stop. The bar sits at the planner's stop distance, falling back to the model's planned
+    stop point. Returns the banner text, or None when there is nothing to show.
     """
-    if not self._fresh(sm, "starpilotLongitudinalPlan") or not force_stop_active(sm["starpilotLongitudinalPlan"]):
+    if not self._fresh(sm, "starpilotLongitudinalPlan"):
       return None
-    d = model_stop_point(self._path_x, self._path_v)
-    if d is not None and d <= MAX_SCENE_DISTANCE:
+    plan = sm["starpilotLongitudinalPlan"]
+    cue = stop_cue(plan.stopKind, plan.stopDistanceM, force_stop_active(plan), model_stop_point(self._path_x, self._path_v))
+    if cue is None:
+      return None
+    if cue.distance is not None:
+      d = cue.distance
       y = self._lateral_on_path(d)
       poly = self._ribbon([d, d + 0.5], [y, y], 1.9, d + 1.0)
       if poly is not None:
         draw_polygon(rect, poly, color=STOP_BAR)
-    return False, False
+      if cue.kind in (STOP_KIND_LIGHT, STOP_KIND_SIGN):
+        edge_y = None
+        if len(self._edges) >= 2:
+          edge_x, edge_ys = self._edges[1]
+          edge_y = interp_lateral(edge_x, edge_ys, d) if edge_x else None
+        side_y = roadside_lateral(y, edge_y)
+        if cue.kind == STOP_KIND_LIGHT:
+          self._draw_traffic_light(d, side_y)
+        else:
+          self._draw_stop_sign(d, side_y)
+    return cue.banner
 
-  def _draw_stop_banner(self, rect: rl.Rectangle, red_light: bool, stop_sign: bool):
+  def _draw_pole(self, base, top, px_per_m: float):
+    rl.draw_line_ex(_v(base), _v(top), max(0.10 * px_per_m, 1.5), SIGN_POLE)
+
+  def _draw_traffic_light(self, d: float, y: float):
+    base, top, s = roadside_post(self._proj, d, y, LIGHT_POLE_HEIGHT)
+    self._draw_pole(base, top, s)
+    w, h = 0.45 * s, 1.2 * s
+    housing = rl.Rectangle(top[0] - w / 2, top[1] - h, w, h)
+    rl.draw_rectangle_rounded(housing, 0.35, 6, LIGHT_HOUSING)
+    r = max(0.16 * s, 1.5)
+    for i, color in enumerate((LAMP_RED, LAMP_OFF, LAMP_OFF)):
+      cy = housing.y + h * (i + 0.5) / 3.0
+      if i == 0:
+        rl.draw_circle(int(top[0]), int(cy), r * 2.0, LAMP_RED_GLOW)
+      rl.draw_circle(int(top[0]), int(cy), r, color)
+
+  def _draw_stop_sign(self, d: float, y: float):
+    base, top, s = roadside_post(self._proj, d, y, SIGN_POLE_HEIGHT)
+    self._draw_pole(base, top, s)
+    radius = max(0.45 * s, 4.0)
+    for r, color in ((radius, SIGN_WHITE), (radius * 0.84, STOP_COLOR)):
+      pts = octagon_points(top[0], top[1], r)
+      for i in range(len(pts)):
+        a, b, c = raylib_triangle(top, pts[i], pts[(i + 1) % len(pts)])
+        rl.draw_triangle(_v(a), _v(b), _v(c), color)
+    size = int(radius * 0.62)
+    if size >= 8:
+      tw = measure_text_cached(self._font, "STOP", size)
+      rl.draw_text_ex(self._font, "STOP", rl.Vector2(top[0] - tw.x / 2, top[1] - tw.y / 2), size, 0, SIGN_WHITE)
+
+  def _draw_stop_banner(self, rect: rl.Rectangle, text: str):
     # Compact pill at the top centre: clear of the HUD speed (top-left) and the alerts.
-    text = stop_banner_text(red_light, stop_sign)
     size = 15
     tw = measure_text_cached(self._font, text, size)
     dot = 5
