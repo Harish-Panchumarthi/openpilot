@@ -2,11 +2,11 @@
 
 from dataclasses import replace
 
-from openpilot.starpilot.car.hyundai.driver_prompts import PARKING_KEY, PASSING_KEY
+from openpilot.starpilot.car.hyundai.driver_prompts import BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY
 from openpilot.starpilot.saved_document import commit_exact
 from openpilot.starpilot.vehicle_selection import read_selection
 
-KEYS = (PASSING_KEY, PARKING_KEY)
+KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY)
 
 
 def eligible(cp):
@@ -54,5 +54,8 @@ def rows(owner, configurable):
                             "Prompts only: you confirm with the turn signal.")
   parking = owner._bool_row(PARKING_KEY, "Parking Sensor Alerts", allowed,
                             "Shows which factory parking sensor zone is close while reversing or creeping.")
+  brake = owner._bool_row(BRAKE_TO_STOP_KEY, "Brake to Stop Warning", allowed,
+                          "On factory cruise, warns when to brake for a red light with no car stopped ahead. "
+                          "Factory cruise cannot be slowed to a stop by StarPilot.")
   return tuple(replace(row, available=row.available and owner._readable(row.key), capability=identity)
-               for row in (passing, parking))
+               for row in (passing, parking, brake))

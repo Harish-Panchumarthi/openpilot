@@ -8,6 +8,9 @@ Passing assist: a slower lead has held the car well below its set speed for a wh
 the left lane looks open. Return-to-right: after a left lane change, the passed vehicle
 has cleared the right blind spot (or enough time has gone by) and the right lane is open.
 Parking obstacle: a factory ultrasonic zone (PAS11) reads close while reversing or creeping.
+Brake to stop: on factory cruise (stock SCC), StarPilot cannot slow the car for a light, since
+safety only admits RES and CANCEL presses there. When the stop-light detector sees a red
+light with no car stopped ahead of the line, it tells the driver when to brake.
 """
 
 from openpilot.common.constants import CV
@@ -17,10 +20,12 @@ from openpilot.starpilot.saved_source import read_saved
 PASSING_EVENT = 'passingSuggestion'
 RETURN_RIGHT_EVENT = 'returnRightSuggestion'
 PARKING_EVENT = 'parkingObstacle'
-EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT)
+BRAKE_TO_STOP_EVENT = 'brakeToStop'
+EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
+BRAKE_TO_STOP_KEY = 'BrakeToStopAlerts'
 PREFERENCE_REFRESH_NS = 1_000_000_000
 MAX_STEP_S = 0.1  # a longer gap between updates is a pause, not elapsed driving
 
@@ -43,6 +48,13 @@ PROMPT_DURATION = 4.0  # s an advisory stays on screen
 PARKING_ZONE_NAMES = ("Front Left", "Front Center", "Front Right", "Rear Left", "Rear Center", "Rear Right")
 PARKING_CLOSE_LEVEL = 3
 PARKING_ALERT_MAX_SPEED = 3.0  # m/s
+
+# Brake to stop: the comfortable deceleration and reaction time the prompt leaves the driver.
+BRAKE_TO_STOP_DECEL = 1.5  # m/s^2
+BRAKE_TO_STOP_REACTION_TIME = 1.5  # s
+BRAKE_TO_STOP_MIN_SPEED = 1.0  # m/s; below this the car is effectively stopped
+BRAKE_TO_STOP_LEAD_MARGIN = 5.0  # m; a lead stopped before the line means stock SCC stops for it
+BRAKE_TO_STOP_DETECTION_S = 8.0  # stop prediction horizon for the light detector
 
 
 class PassingAssist:
@@ -135,6 +147,57 @@ def parking_obstacle_active(available: bool, levels, v_ego: float, reverse: bool
   return bool(parking_close_zones(levels))
 
 
+def brake_to_stop_distance(v_ego: float) -> float:
+  """Distance (m) the driver needs to stop comfortably from v_ego, reaction included."""
+  v_ego = max(float(v_ego), 0.0)
+  return v_ego * BRAKE_TO_STOP_REACTION_TIME + (v_ego ** 2) / (2.0 * BRAKE_TO_STOP_DECEL)
+
+
+def brake_to_stop_needed(light: bool, v_ego: float, stop_distance: float | None,
+                         lead_distance: float | None = None) -> bool:
+  """Whether the driver must brake now for a light stock SCC will not stop for."""
+  if not light or stop_distance is None or v_ego < BRAKE_TO_STOP_MIN_SPEED:
+    return False
+  # A lead stopped short of the line: stock SCC stops behind it with its own radar.
+  if lead_distance is not None and lead_distance < stop_distance + BRAKE_TO_STOP_LEAD_MARGIN:
+    return False
+  return max(float(stop_distance), 0.0) <= brake_to_stop_distance(v_ego)
+
+
+class StockStopWatch:
+  """Stop-light detection over the current model frame for factory-cruise cars."""
+  def __init__(self):
+    from openpilot.starpilot.conditional_mode.stop import StopLightDetector
+    self.detector = StopLightDetector()
+    self.light = False
+    self.horizon = None
+
+  def reset(self):
+    self.detector.reset()
+    self.light = False
+    self.horizon = None
+
+  def update(self, sm, CS, fingerprint: str, now_ns: int) -> bool:
+    from openpilot.starpilot.conditional_mode.projection import _horizon
+    from openpilot.starpilot.conditional_mode.stop import StopFrame, StopLead
+    model, lead = sm['modelV2'], sm['radarState'].leadOne
+    stamp = int(sm.logMonoTime['modelV2']) / 1e9
+    horizon = _horizon(model)
+    observation = self.detector.step(StopFrame(
+      observed_mono_s=stamp, now_mono_s=now_ns / 1e9, speed_mps=float(CS.vEgo), model_horizon_m=horizon,
+      model_stop_time_s=BRAKE_TO_STOP_DETECTION_S, traffic_mode=False, stop_sign_confirmed=False, forcing_stop=False,
+      lead=StopLead(bool(lead.present), float(lead.dRel), float(lead.vLead), bool(lead.radar), float(lead.modelProb), False),
+      standstill=bool(CS.standstill), left_blinker=bool(CS.leftBlinker), right_blinker=bool(CS.rightBlinker),
+      steering_angle_deg=float(CS.steeringAngleDeg), driving_in_curve=False, car_fingerprint=fingerprint,
+      pedal_override=bool(CS.gasPressed), model_tick_mono_s=stamp, model_should_stop=bool(model.action.shouldStop),
+      model_desired_accel=float(model.action.desiredAcceleration)))
+    # The detector answers once per model frame; keep the last answer between frames.
+    if observation.light_detected is not None:
+      self.light, self.horizon = observation.light_detected, horizon
+    lead_distance = float(lead.dRel) if lead.present else None
+    return brake_to_stop_needed(self.light, float(CS.vEgo), self.horizon, lead_distance)
+
+
 def _alert(text1, text2, size, audible, duration, alert_type, event_type):
   from openpilot.selfdrive.selfdrived.events import Alert, AlertStatus, Priority, VisualAlert
   alert = Alert(text1, text2, AlertStatus.normal, size, Priority.LOW, VisualAlert.none, audible, duration)
@@ -151,6 +214,8 @@ class DriverPrompts:
     self.next_refresh_ns = 0
     self.passing_enabled = False
     self.parking_enabled = True
+    self.brake_to_stop_enabled = True
+    self.stock_stop = None
 
   def _preferences(self, now_ns: int) -> None:
     if now_ns < self.next_refresh_ns:
@@ -158,10 +223,12 @@ class DriverPrompts:
     self.next_refresh_ns = now_ns + PREFERENCE_REFRESH_NS
     passing, passing_ok = read_saved(self.params, PASSING_KEY, 8)
     parking, parking_ok = read_saved(self.params, PARKING_KEY, 8)
+    brake, brake_ok = read_saved(self.params, BRAKE_TO_STOP_KEY, 8)
     self.passing_enabled = passing_ok and passing == b'1'
     self.parking_enabled = not parking_ok or parking != b'0'  # default on
+    self.brake_to_stop_enabled = not brake_ok or brake != b'0'  # default on
 
-  def update(self, sm, CS, *, engaged: bool, now_ns: int) -> list:
+  def update(self, sm, CS, *, engaged: bool, now_ns: int, cp=None) -> list:
     """Advisory alerts for this update; never affects control."""
     from opendbc.car.structs import car
     from openpilot.cereal import log
@@ -202,6 +269,16 @@ class DriverPrompts:
           # Visual only: the car's own parking sensors already beep.
           alerts.append(_alert("Obstacle Close", ", ".join(parking_close_zones(levels)[:2]), AlertSize.mid,
                                AudibleAlert.none, .2, f"{PARKING_EVENT}/permanent", PARKING_EVENT))
+      stock_cruise = (cp is not None and not cp.openpilotLongitudinalControl and engaged and
+                       bool(CS.cruiseState.enabled) and CS.canValid and not CS.canTimeout)
+      if self.brake_to_stop_enabled and stock_cruise and sm.valid['modelV2'] and sm.valid['radarState']:
+        if self.stock_stop is None:
+          self.stock_stop = StockStopWatch()
+        if self.stock_stop.update(sm, CS, str(cp.carFingerprint), now_ns):
+          alerts.append(_alert("Red Light Ahead", "Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
+                               f"{BRAKE_TO_STOP_EVENT}/warning", BRAKE_TO_STOP_EVENT))
+      elif self.stock_stop is not None:
+        self.stock_stop.reset()
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       return []
     return alerts
