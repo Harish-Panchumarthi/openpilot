@@ -13,10 +13,10 @@ NOW = 100_000_000_000
 
 
 def ctx(**changes):
-  values = dict(sample_ns=NOW, speed_mps=12., enabled=True, perception=True, light=True, sign=False, horizon_m=40.,
-                forcing=False, from_light=False, sign_confirmed=False, stop_distance_m=0., commit_timer_s=.2,
-                overridden=False, lead_present=False, lead_distance_m=0., lead_masked=False, stop_before_lead=False,
-                curve=False, blinker=False)
+  values = {'sample_ns': NOW, 'speed_mps': 12., 'enabled': True, 'perception': True, 'light': True, 'sign': False, 'horizon_m': 40.,
+            'forcing': False, 'from_light': False, 'sign_confirmed': False, 'stop_distance_m': 0., 'commit_timer_s': .2,
+            'overridden': False, 'lead_present': False, 'lead_distance_m': 0., 'lead_masked': False, 'stop_before_lead': False,
+            'curve': False, 'blinker': False}
   values.update(changes)
   return StopContext(**values)
 

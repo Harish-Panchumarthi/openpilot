@@ -16,8 +16,8 @@ def approach(owner, ticks, start=0, **changes):
 
 
 # Red light 45 m ahead; a lead 60 m out at our speed is inside the 75 m lead veto.
-LIGHT_BEHIND_LEAD = dict(speed_mps=12., horizon_m=45., light=True,
-                         lead_present=True, lead_distance_m=60., lead_speed_mps=11.)
+LIGHT_BEHIND_LEAD = {'speed_mps': 12., 'horizon_m': 45., 'light': True,
+                     'lead_present': True, 'lead_distance_m': 60., 'lead_speed_mps': 11.}
 
 
 class LeadBeyondStopTests(unittest.TestCase):
