@@ -6,7 +6,7 @@ VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "Alpha
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
                               "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
-                              "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts",
+                              "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts", "UnverifiedDashboardSpeedLimit",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
 
 
@@ -81,4 +81,7 @@ def confirmation_question(request):
             "It runs the camera stop-sign model during factory-cruise drives, which uses extra processing. It only tells you to brake.")
   if request.key == "ParkingSensorAlerts":
     return f"{verb} on-screen alerts from the factory parking sensors?"
+  if request.key == "UnverifiedDashboardSpeedLimit":
+    from openpilot.starpilot.car.hyundai.dashboard_limit_settings import CONFIRMATION
+    return CONFIRMATION if request.value == "On" else "Stop using the dashboard speed limit after the next startup?"
   raise ValueError("Unsupported vehicle preference")

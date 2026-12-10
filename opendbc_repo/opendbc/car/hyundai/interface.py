@@ -518,6 +518,11 @@ class CarInterface(CarInterfaceBase):
       if self.CS.stock_lfa_status is not None:
         self.CS.stock_lfa_status.update(can_packets)
         self.CS.stock_cluster_status.update(can_packets)
+    unverified_limit = getattr(self.CS, "unverified_dashboard_limit", None)
+    if unverified_limit is not None:
+      # Opt-in posted-limit sources: isolated parsers, never part of canValid or canTimeout.
+      can_packets = list(can_packets)
+      unverified_limit.update(can_packets)
     ret = super().update(can_packets)
     self.CS.finalize_blended_cancel(ret)
     return ret

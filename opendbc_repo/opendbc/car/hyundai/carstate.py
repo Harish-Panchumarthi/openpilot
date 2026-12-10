@@ -176,6 +176,8 @@ class CarState(CarStateBase):
     self.ccnc_162_ts_ns = 0
     self.ccnc_1b5_ts_ns = 0
     self.dashboard_limit = LimitTracker()
+    # Isolated opt-in limit sources (dashboard_limit_opt_in.install); never on verified cars.
+    self.unverified_dashboard_limit = None
     self.dashboard_stop_sign = None
     self.drive_mode = None
     self.parking_sensors = None  # (zone levels, CAN boot-time stamp) once PAS11 is seen
@@ -396,7 +398,10 @@ class CarState(CarStateBase):
         self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
     else:
       self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
-      self.update_can_dashboard_limit(cp, cp_cam)
+      if self.unverified_dashboard_limit is not None:
+        self.unverified_dashboard_limit.observe(self.dashboard_limit, self.is_metric)
+      else:
+        self.update_can_dashboard_limit(cp, cp_cam)
       if "PAS11" in cp.vl:  # subscribed only on cars with a known PAS11
         stamp = cp.ts_nanos["PAS11"]["CF_Gway_PASDisplayFLH"]
         self.parking_sensors = (decode_pas11_levels(cp.vl["PAS11"]), stamp) if stamp > 0 else None

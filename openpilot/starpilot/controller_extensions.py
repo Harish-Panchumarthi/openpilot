@@ -165,6 +165,11 @@ def configure_controller(CI, params):
     from openpilot.starpilot.car.honda.longitudinal import BoschLearningParams
     controller.bosch_learning_params = BoschLearningParams(params, controller.bosch_longitudinal)
 
+  if cp.brand == "hyundai":
+    from opendbc.car.hyundai.dashboard_limit_opt_in import install as install_unverified_limit
+    from openpilot.starpilot.car.hyundai.dashboard_limit_settings import requested as unverified_limit_requested
+    install_unverified_limit(CI, unverified_limit_requested(params))
+
   from opendbc.car.hyundai.g90_lead import eligible as g90_lead_eligible
   if controller is not None and g90_lead_eligible(cp):
     from openpilot.starpilot.longitudinal.g90_lead import G90LeadInputs
