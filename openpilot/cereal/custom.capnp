@@ -1089,6 +1089,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
       waitingForDelay @1;
       laneUnavailable @2;
       blindspotBlocked @3;
+      noLane @4;
     }
 
     enum Direction {

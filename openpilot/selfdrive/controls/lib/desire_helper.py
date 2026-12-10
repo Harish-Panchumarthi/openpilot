@@ -93,6 +93,9 @@ class DesireHelper:
           self.auto_status = "blindspotBlocked"
         elif self.policy.auto_lane_change and engaged:
           self.auto_status = "waitingForDelay" if auto_evidence and not self.auto_signal_blocked else "laneUnavailable"
+        # Tell the driver why a nudge is ignored instead of the usual "steer to confirm" prompt.
+        if not blindspot_detected and not lane_available and not auto_ready:
+          self.auto_status = "noLane"
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
