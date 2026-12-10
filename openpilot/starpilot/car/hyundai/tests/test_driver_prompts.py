@@ -19,9 +19,9 @@ SPEED = 60 * CV.MPH_TO_MS
 
 
 def passing_step(assist, **changes):
-  kwargs = dict(enabled=True, v_ego=50 * CV.MPH_TO_MS, target_speed=SPEED, lead_present=True, lead_distance=40.,
-                lead_speed=50 * CV.MPH_TO_MS, left_lane_open=True, left_blindspot=False, blinker_on=False,
-                lane_change_active=False)
+  kwargs = {"enabled": True, "v_ego": 50 * CV.MPH_TO_MS, "target_speed": SPEED, "lead_present": True, "lead_distance": 40.,
+            "lead_speed": 50 * CV.MPH_TO_MS, "left_lane_open": True, "left_blindspot": False, "blinker_on": False,
+            "lane_change_active": False}
   kwargs.update(changes)
   return assist.update(DT, **kwargs)
 
@@ -55,8 +55,8 @@ class PassingAssistTests(unittest.TestCase):
 
 
 def return_step(assist, **changes):
-  kwargs = dict(enabled=True, v_ego=SPEED, right_lane_open=True, right_blindspot=False, left_blinker=False,
-                right_blinker=False, left_lane_change_active=False)
+  kwargs = {"enabled": True, "v_ego": SPEED, "right_lane_open": True, "right_blindspot": False, "left_blinker": False,
+            "right_blinker": False, "left_lane_change_active": False}
   kwargs.update(changes)
   return assist.update(DT, **kwargs)
 
@@ -177,7 +177,7 @@ class PredictedLateralAccelTests(unittest.TestCase):
 
 
 def run_curve(warning, seconds, **changes):
-  kwargs = dict(enabled=True, v_ego=25., lat_accel=3.0, blinker_on=False)
+  kwargs = {"enabled": True, "v_ego": 25., "lat_accel": 3.0, "blinker_on": False}
   kwargs.update(changes)
   return [warning.update(DT, **kwargs) for _ in range(round(seconds / DT))]
 
@@ -211,7 +211,7 @@ class SharpCurveTests(unittest.TestCase):
 
 def run_traffic(warning, seconds, **changes):
   # 20 m/s toward a stopped radar lead 120 m away: 6 s to reach.
-  kwargs = dict(enabled=True, v_ego=20., lead_present=True, lead_radar=True, lead_distance=120., lead_speed=0.)
+  kwargs = {"enabled": True, "v_ego": 20., "lead_present": True, "lead_radar": True, "lead_distance": 120., "lead_speed": 0.}
   kwargs.update(changes)
   return [warning.update(DT, **kwargs) for _ in range(round(seconds / DT))]
 
