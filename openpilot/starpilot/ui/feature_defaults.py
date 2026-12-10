@@ -24,6 +24,8 @@ BOOL_DEFAULTS = {
   "SubaruSNG": False,
   "SubaruRedneckCruise": False,
   "RedneckCruise": False,
+  "PassingAssist": False,
+  "ParkingSensorAlerts": True,
   "ReverseCruise": False, "ToyotaAutoHold": False, "SNGHack": False, "JeepBrakeHold": False, "VoltSNG": False, "GMAutoHold": False, "VoltOnePedalMode": False,
   "RemapCancelToDistance": False, "LongPitch": True, "DisableOpenpilotLongitudinal": False,
   "SpeedLimitController": False, "ShowSpeedLimits": True,

@@ -25,3 +25,11 @@ def test_metric_cluster_units():
 def test_no_usable_source_is_unknown_not_absent():
   assert hyundai_can_sign([], NOW, False) == (Status.UNKNOWN, 0.0, 0)
   assert hyundai_can_sign([(0, FRESH), (0, FRESH)], NOW, False) == (Status.UNKNOWN, 0.0, 0)
+
+
+def test_pas11_levels_order_and_clamp():
+  from opendbc.car.hyundai.carstate import decode_pas11_levels
+  pas11 = {"CF_Gway_PASDisplayFLH": 1, "CF_Gway_PASDisplayFCTR": 2, "CF_Gway_PASDisplayFRH": 3,
+           "CF_Gway_PASDisplayRLH": 4, "CF_Gway_PASDisplayRCTR": 9, "CF_Gway_PASDisplayRRH": -1}
+  assert decode_pas11_levels(pas11) == (1, 2, 3, 4, 7, 0)
+  assert decode_pas11_levels({}) == (0,) * 6

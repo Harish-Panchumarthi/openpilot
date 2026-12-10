@@ -1,10 +1,16 @@
-"""Optional Hyundai CAN-FD camera stop-sign and EV drive-mode observations; never a longitudinal control grant."""
+"""Optional Hyundai CAN-FD camera stop-sign and EV drive-mode observations, and classic-CAN
+factory parking sensors; never a longitudinal control grant."""
 import time
+
+from openpilot.cereal import messaging
 
 from opendbc.car.hyundai.values import HyundaiFlags
 from openpilot.starpilot.car.mazda.dashboard import write_stop_sign
 
 DRIVE_MODE_MAX_AGE_NS = 2_000_000_000
+# PAS11 is event-driven while the parking system is active; older data is not shown.
+PARKING_MAX_AGE_NS = 1_000_000_000
+PARKING_ZONES = 6
 DRIVE_MODE_ECO = 4
 DRIVE_MODE_SPORT = 5
 
@@ -15,9 +21,26 @@ def capable(cp):
 
 def compose(cp, parsed, state, message, *, car_state_stamp):
   if not capable(cp):
+    if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'parking_sensors', None) is not None:
+      return write_parking_sensors(parsed, state, message, car_state_stamp=car_state_stamp)
     return message
   message = write_stop_sign(parsed, state, message, car_state_stamp=car_state_stamp)
   return write_drive_mode(parsed, state, message)
+
+
+def write_parking_sensors(parsed, state, message, *, car_state_stamp):
+  if message is None:
+    message = messaging.new_message('starpilotCarState', valid=bool(state.canValid), logMonoTime=car_state_stamp)
+    message.starpilotCarState.sourceCarStateMonoTime = car_state_stamp
+  observation = getattr(parsed, 'parking_sensors', None)
+  fresh = False
+  if (type(observation) is tuple and len(observation) == 2 and len(observation[0]) == PARKING_ZONES and
+      type(observation[1]) is int and state.canValid and not state.canTimeout):
+    age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[1]
+    fresh = 0 <= age <= PARKING_MAX_AGE_NS
+  message.starpilotCarState.parkingSensorsAvailable = fresh
+  message.starpilotCarState.parkingSensorLevels = list(observation[0]) if fresh else [0] * PARKING_ZONES
+  return message
 
 
 def write_drive_mode(parsed, state, message):

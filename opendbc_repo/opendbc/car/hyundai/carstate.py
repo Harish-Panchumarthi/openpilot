@@ -35,6 +35,23 @@ from opendbc.car.dashboard_speed_limit import Tracker as LimitTracker, hyundai_c
 CAN_LIMIT_SOURCES = (("cam", "LKAS12", "CF_Lkas_TsrSpeed_Display_Clu"), ("pt", "Navi_HU", "SpeedLim_Nav_Clu"))
 # Verified layouts only: LKAS12 differs across platforms (e.g. Stinger 2022), and a wrong
 # layout must never reach a parser that canValid depends on.
+# PAS11 zone signals, in StarPilotCarState.parkingSensorLevels order.
+PAS11_ZONE_SIGNALS = ("CF_Gway_PASDisplayFLH", "CF_Gway_PASDisplayFCTR", "CF_Gway_PASDisplayFRH",
+                      "CF_Gway_PASDisplayRLH", "CF_Gway_PASDisplayRCTR", "CF_Gway_PASDisplayRRH")
+
+
+def decode_pas11_levels(pas11) -> tuple[int, ...]:
+  """Factory parking sensor zone stages (0 = clear, higher = closer) from PAS11."""
+  levels = []
+  for signal in PAS11_ZONE_SIGNALS:
+    try:
+      level = int(pas11[signal])
+    except (KeyError, TypeError, ValueError):
+      level = 0
+    levels.append(min(max(level, 0), 7))
+  return tuple(levels)
+
+
 CAN_LIMIT_CARS = frozenset({CAR.HYUNDAI_SANTA_FE_2022, CAR.HYUNDAI_SANTA_FE_HEV_2022, CAR.HYUNDAI_SANTA_FE_PHEV_2022})
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -161,6 +178,7 @@ class CarState(CarStateBase):
     self.dashboard_limit = LimitTracker()
     self.dashboard_stop_sign = None
     self.drive_mode = None
+    self.parking_sensors = None  # (zone levels, CAN boot-time stamp) once PAS11 is seen
     self.ioniq6_bsm_sources = (Ioniq6BlindspotSources()
                                if CP.carFingerprint == CAR.HYUNDAI_IONIQ_6 and CP.openpilotLongitudinalControl else None)
     self.ioniq6_bsm_now_ns = 0
@@ -379,6 +397,9 @@ class CarState(CarStateBase):
     else:
       self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
       self.update_can_dashboard_limit(cp, cp_cam)
+      if "PAS11" in cp.vl:  # subscribed only on cars with a known PAS11
+        stamp = cp.ts_nanos["PAS11"]["CF_Gway_PASDisplayFLH"]
+        self.parking_sensors = (decode_pas11_levels(cp.vl["PAS11"]), stamp) if stamp > 0 else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
     from opendbc.car.hyundai.classic_long_aol import independent_buttons_qualified
     from opendbc.car.hyundai.blended_stock_aol import qualified_alpha
@@ -861,6 +882,9 @@ class CarState(CarStateBase):
     for bus, message, _ in CAN_LIMIT_SOURCES:
       if message in known and (bus == "cam" or pt_signals is None):
         (cam_msgs if bus == "cam" else msgs).append((message, math.nan))
+    # Factory parking sensors: sent only while the parking system is active, never frequency-checked.
+    if "PAS11" in known and pt_signals is None:
+      msgs.append(("PAS11", math.nan))
 
     parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, 0, signals=pt_signals),

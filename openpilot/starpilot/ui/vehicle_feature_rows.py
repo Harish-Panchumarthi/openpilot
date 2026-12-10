@@ -1,7 +1,7 @@
 """Rows shown on the vehicle settings page."""
 from dataclasses import replace
 
-from openpilot.starpilot.car.hyundai import software_cruise_settings as hyundai_software_cruise, stock_slc_settings
+from openpilot.starpilot.car.hyundai import driver_prompt_settings, software_cruise_settings as hyundai_software_cruise, stock_slc_settings
 from openpilot.starpilot.car.subaru import software_cruise_settings as subaru_software_cruise
 from openpilot.starpilot.ui.feature_settings_state import FeatureRow, SettingLevel
 from openpilot.starpilot.car.volkswagen.preferences import MUTE_CLUSTER_TAKEOVER
@@ -166,6 +166,7 @@ def vehicle_rows(self, *, parked, configurable, system_long) -> list[FeatureRow]
     rows.append(replace(row, available=row.available and self._readable("SubaruSNG"), capability=subaru_sng_capability))
   rows.extend(hyundai_software_cruise.rows(self, parked))
   rows.extend(stock_slc_settings.rows(self, parked))
+  rows.extend(driver_prompt_settings.rows(self, configurable))
   rows.extend(subaru_software_cruise.rows(self, parked))
   sng_capability = self._gm_stop_capability("VoltSNG")
   if sng_capability is not None:
