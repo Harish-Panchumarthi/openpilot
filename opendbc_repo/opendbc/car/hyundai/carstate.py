@@ -28,7 +28,14 @@ from opendbc.car.hyundai.ray_pedal import ray_pedal_enabled
 from opendbc.car.hyundai.ccnc_ev_stock import ev6_hda2_profile
 from opendbc.car.hyundai.values import is_blended, HyundaiFlags, HyundaiSafetyFlags, CAR, DBC, Buttons, CarControllerParams, niro_hda2_alpha_disables_bsm
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.dashboard_speed_limit import Tracker as LimitTracker, hyundai_canfd_sign, parser_expiry
+from opendbc.can.dbc import DBC as CANDBC
+from opendbc.car.dashboard_speed_limit import Tracker as LimitTracker, hyundai_can_sign, hyundai_canfd_sign, parser_expiry
+
+# Classic-CAN posted-limit sources, best first: camera sign recognition, then head-unit navigation.
+CAN_LIMIT_SOURCES = (("cam", "LKAS12", "CF_Lkas_TsrSpeed_Display_Clu"), ("pt", "Navi_HU", "SpeedLim_Nav_Clu"))
+# Verified layouts only: LKAS12 differs across platforms (e.g. Stinger 2022), and a wrong
+# layout must never reach a parser that canValid depends on.
+CAN_LIMIT_CARS = frozenset({CAR.HYUNDAI_SANTA_FE_2022, CAR.HYUNDAI_SANTA_FE_HEV_2022, CAR.HYUNDAI_SANTA_FE_PHEV_2022})
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -371,6 +378,7 @@ class CarState(CarStateBase):
         self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
     else:
       self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
+      self.update_can_dashboard_limit(cp, cp_cam)
     self.clu11 = copy.copy(cp.vl["CLU11"])
     from opendbc.car.hyundai.classic_long_aol import independent_buttons_qualified
     from opendbc.car.hyundai.blended_stock_aol import qualified_alpha
@@ -445,6 +453,21 @@ class CarState(CarStateBase):
     ret.lowSpeedAlert = self.low_speed_alert
 
     return ret
+
+  def update_can_dashboard_limit(self, cp, cp_cam) -> None:
+    """Feed the cluster's posted limit (LKAS12 sign recognition or Navi_HU) to SLC."""
+    readings, latest_ns = [], 0
+    for bus, message, signal in CAN_LIMIT_SOURCES:
+      parser = cp_cam if bus == "cam" else cp
+      if message not in parser.vl:  # only subscribed sources; vl[] would subscribe lazily
+        continue
+      timestamp, expiry = parser_expiry(parser, message, signal)
+      if timestamp > 0:
+        readings.append((int(parser.vl[message][signal]), expiry))
+        latest_ns = max(latest_ns, timestamp)
+    if latest_ns > self.dashboard_limit.observation.observed_ns:
+      status, value_mps, expiry = hyundai_can_sign(readings, latest_ns, self.is_metric)
+      self.dashboard_limit.update(latest_ns, status, value_mps, valid_until_ns=expiry)
 
   def update_canfd(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -832,6 +855,12 @@ class CarState(CarStateBase):
         "TCS15": ("AVH_LAMP",),
         "WHL_SPD11": ("WHL_SPD_FL", "WHL_SPD_FR", "WHL_SPD_RL", "WHL_SPD_RR"),
       }
+
+    # Posted speed limit sources; never frequency-checked since they depend on equipment.
+    known = CANDBC(DBC[CP.carFingerprint][Bus.pt]).name_to_msg if CP.carFingerprint in CAN_LIMIT_CARS else {}
+    for bus, message, _ in CAN_LIMIT_SOURCES:
+      if message in known and (bus == "cam" or pt_signals is None):
+        (cam_msgs if bus == "cam" else msgs).append((message, math.nan))
 
     parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, 0, signals=pt_signals),

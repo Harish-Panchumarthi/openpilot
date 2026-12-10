@@ -91,6 +91,20 @@ def leapmotor_sign(raw: int) -> tuple[Status, float]:
   return Status.UNKNOWN, 0.0
 
 
+def hyundai_can_sign(readings, sample_ns: int, is_metric: bool) -> tuple[Status, float, int]:
+  """Classic-CAN Hyundai posted limit from (raw, valid_until_ns) readings, best source first.
+
+  The camera's sign recognition (LKAS12 CF_Lkas_TsrSpeed_Display_Clu) comes first, the
+  head-unit navigation (Navi_HU SpeedLim_Nav_Clu) second; both are in cluster units with
+  1-252 a limit. Neither source defines a code for "no limit", so a missing value is
+  unknown, never absent. Returns (status, m/s, valid_until_ns of the source used).
+  """
+  for raw, valid_until_ns in readings:
+    if valid_until_ns > sample_ns and 1 <= raw <= 252:
+      return Status.VALID, raw * (1 / 3.6 if is_metric else 0.44704), valid_until_ns
+  return Status.UNKNOWN, 0.0, 0
+
+
 def hyundai_canfd_sign(speed: int, system_status: int, is_metric: bool) -> tuple[Status, float]:
   # FR_CMR_02_100ms defines 0 as no recognition, 253 as unlimited, and
   # 254/255 as reserved/invalid. A failed ISLW system is not evidence of absence.
