@@ -27,6 +27,10 @@ QUEUE_LEAD_LENGTH_M = 4.5
 QUEUE_CLEAR_M = 5.0
 QUEUE_SIGN_RECENT_NS = 10_000_000_000
 QUEUE_MAX_SPEED_MPS = 6.0
+# A committed light stop keeps ignoring a lead that crossed the line while that lead stays
+# this far beyond the tracked stop point. The detector's evidence needs > 5 m/s, so without
+# the latch the stop would be dropped as the car slows down for the line.
+LEAD_BEYOND_STOP_MARGIN_M = 3.0
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,7 @@ class StopFrame:
   always_hold: bool = False
   acceleration_ns: int = 0
   sample_ns: int = 0
+  stop_before_lead: bool = False
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,7 @@ class EnhancedStop:
     self.queue_line = None
     self.rolling_queue_track = None
     self.rolling_queue_source_ns = 0
+    self.lead_beyond_stop = False
     self._clear_sign_estimate()
 
   def _clear_sign_estimate(self):
@@ -254,7 +260,12 @@ class EnhancedStop:
       self.sign_evidence_ns = now
       frame = replace(frame, sign=False, dashboard_sign=False)
     sign_estimate = self._sign_estimate(frame, now, max(0.0, speed) * dt)
-    lead = frame.tracking_lead or (frame.lead_present and 0.0 < frame.lead_distance_m < tune.lead_veto_m)
+    # A lead past the stop line must not veto (or cancel) stopping for the light.
+    self.lead_beyond_stop = bool(frame.stop_before_lead or (
+      self.lead_beyond_stop and self.forcing and self.from_light and frame.lead_present and
+      frame.lead_distance_m > self.distance + LEAD_BEYOND_STOP_MARGIN_M))
+    lead = ((frame.tracking_lead or (frame.lead_present and 0.0 < frame.lead_distance_m < tune.lead_veto_m)) and
+            not self.lead_beyond_stop)
     self._queue_step(frame, now, max(0.0, speed) * dt, lead)
     rolling_queue_clear = self._rolling_queue_clear(frame, now, tune)
     if lead and not rolling_queue_clear and self.standstill_reason not in ('sign', 'manual'):

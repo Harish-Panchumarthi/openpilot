@@ -666,6 +666,8 @@ class SceneProjector:
       pedal_override=pedal,
       model_tick_mono_s=model_stamp / 1e9 if model_stamp is not None else None,
       model_should_stop=current_stop,
+      model_desired_accel=(_number(_field(_field(model, 'action'), 'desiredAcceleration'), low=-20.0, high=20.0)
+                           if model_transport_current else None),
       stationary_launch_clear=stationary_launch_clear,
       longitudinal_stop_active=bool(_field(control, 'longActive') is True and _field(selfdrive, 'enabled') is True and
         _field(controls, 'longControlState') == structs.CarControl.Actuators.LongControlState.stopping),

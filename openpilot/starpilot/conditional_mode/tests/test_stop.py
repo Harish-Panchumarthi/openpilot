@@ -208,3 +208,30 @@ class TestStopDetector(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestStopBeforeLead(unittest.TestCase):
+  # The model brakes for a stop 50 m out while the lead is 58.6 m out: the lead crossed the line.
+  LEAD = StopLead(True, 58.6, 9.9, True, 0.95, False)
+
+  def run_detector(self, accel, ticks=30, speed=10.7, horizon=50.3):
+    detector = StopLightDetector()
+    observation = None
+    for tick in range(ticks):
+      observation = detector.step(replace(frame(tick, horizon=horizon, speed=speed, lead=self.LEAD, model_time=7.7),
+                                          model_desired_accel=accel))
+    return observation
+
+  def test_braking_model_target_before_lead_detects_the_light(self):
+    observation = self.run_detector(-1.28)
+    self.assertTrue(observation.stop_before_lead)
+    self.assertTrue(observation.light_detected)
+
+  def test_no_braking_keeps_the_lead_mask(self):
+    observation = self.run_detector(0.2)
+    self.assertFalse(observation.stop_before_lead)
+    self.assertFalse(observation.light_detected)
+
+  def test_unknown_accel_keeps_the_lead_mask(self):
+    observation = self.run_detector(None)
+    self.assertFalse(observation.stop_before_lead)
