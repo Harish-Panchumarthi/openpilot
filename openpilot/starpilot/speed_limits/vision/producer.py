@@ -29,12 +29,26 @@ COEXISTENCE_FOLLOWUP_INTERVAL_NS = 400_000_000
 BUSY_INFERENCE_INTERVAL_NS = MAX_RESULT_AGE_NS * 3 // 2
 
 
-def _requested_tasks(params) -> tuple[bool, bool]:
-  from openpilot.starpilot.feature_runtime import requested
+def _requested_tasks(params, cp=None) -> tuple[bool, bool]:
+  from openpilot.starpilot.feature_runtime import enabled, requested
 
   speed = ((os.environ.get('SLC_REPLAY_RUNTIME') == '1' and os.environ.get('SLC_VISION_DEVELOPMENT') == '1') or
            requested(params, 'vision'))
-  return speed, requested(params, 'vision_stop')
+  # The opt-in factory-cruise stop-sign warning also needs stop samples; it is admitted only for
+  # factory cruise (never openpilot longitudinal), where ForceStops alone used to decide.
+  stop = requested(params, 'vision_stop') or (cp is not None and enabled(params, cp, 'stock_stop_sign', os.environ))
+  return speed, bool(stop)
+
+
+def _car_params(params):
+  """Finalized CarParams for this drive, or None (the stop task then follows ForceStops alone)."""
+  try:
+    from opendbc.car.structs import car
+    import openpilot.cereal.messaging as messaging
+    raw = params.get('CarParams')
+    return messaging.log_from_bytes(raw, car.CarParams) if raw else None
+  except Exception:
+    return None
 
 
 def _inference_interval_ns(processing_interval_ns: int, last_detection_ns: int, now_ns: int,
@@ -205,7 +219,8 @@ def main() -> None:
   client = None
   core = None
   last_unavailable = 0.0
-  tasks = _requested_tasks(params)
+  cp = _car_params(params)
+  tasks = _requested_tasks(params, cp)
   coexistence = _place_inference(params)
   try:
     if cv2 is not None:
@@ -233,7 +248,7 @@ def main() -> None:
       if core is not None:
         core.set_coexistence(coexistence)
       last_placement_check = now
-      current_tasks = _requested_tasks(params)
+      current_tasks = _requested_tasks(params, cp)
       if current_tasks != tasks:
         tasks = current_tasks
         if core is not None:

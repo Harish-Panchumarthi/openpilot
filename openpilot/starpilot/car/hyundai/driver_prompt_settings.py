@@ -3,17 +3,26 @@
 from dataclasses import replace
 
 from openpilot.starpilot.car.hyundai.driver_prompts import (
-  BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY,
+  BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY, SHARP_CURVE_KEY, STOP_SIGN_KEY, TRAFFIC_STOPPED_KEY,
 )
 from openpilot.starpilot.saved_document import commit_exact
 from openpilot.starpilot.vehicle_selection import read_selection
 
-KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY)
+KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY, STOP_SIGN_KEY)
 
 
 def eligible(cp):
   from opendbc.car.hyundai.values import HyundaiFlags
   return cp.brand == 'hyundai' and not cp.notCar and not int(cp.flags) & HyundaiFlags.CANFD
+
+
+def stock_stop_sign_supported(cp) -> bool:
+  """The opt-in stop-sign warning is for factory cruise only: never openpilot longitudinal."""
+  from openpilot.starpilot.feature_capabilities import display_supported
+  try:
+    return bool(display_supported(cp) and eligible(cp) and getattr(cp, 'openpilotLongitudinalControl', None) is False)
+  except (AttributeError, TypeError, ValueError):
+    return False
 
 
 def parking_supported(cp) -> bool:
@@ -73,7 +82,10 @@ def rows(owner, configurable):
   traffic = owner._bool_row(TRAFFIC_STOPPED_KEY, "Traffic Stopped Warning", allowed,
                             "On factory cruise, gives an early heads-up when traffic ahead is stopped, "
                             "before the car's own collision warning would.")
-  shown = ((passing, parking, brake, curve, traffic) if parking_supported(owner.vehicle_params()) else
-           (passing, brake, curve, traffic))
+  stop_sign = owner._bool_row(STOP_SIGN_KEY, "Stop Sign Warning", allowed,
+                              "On factory cruise, warns when to brake for a stop sign the camera has confirmed, with no car " +
+                              "stopped ahead. Runs the camera stop-sign model during factory-cruise drives, which uses extra processing.")
+  shown = ((passing, parking, brake, stop_sign, curve, traffic) if parking_supported(owner.vehicle_params()) else
+           (passing, brake, stop_sign, curve, traffic))
   return tuple(replace(row, available=row.available and owner._readable(row.key), capability=identity)
                for row in shown)

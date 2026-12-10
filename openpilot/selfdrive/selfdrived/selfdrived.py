@@ -209,6 +209,10 @@ class SelfdriveD:
     from openpilot.starpilot.car.gm.radar_recovery import capability as radar_recovery_capability
     radar_notifications = ['radarTracks'] if radar_recovery_capability(self.CP) is not None else []
     ignore += radar_notifications
+    # Hyundai driver prompts read route guidance and opt-in camera stop signs. Both are optional
+    # advisory inputs: often absent (no route, vision not running), so never part of process health.
+    prompt_inputs = ['starpilotNavigation', 'slcVisionObservation'] if self.CP.brand == 'hyundai' else []
+    ignore += prompt_inputs
     ignore = set(ignore)
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'extrinsicsCalibration',
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
@@ -218,7 +222,7 @@ class SelfdriveD:
                                   (['aolIntentWire'] if self.aol_replay else []) +
                                    (['aolSafetyWire'] if self.axis_transport_required else []) +
                                    (['slcState'] if self.conditional_replay or self.switchback_capable else []) + \
-                                   self.camera_packets + self.sensor_packets + self.gps_packets + radar_notifications,
+                                   self.camera_packets + self.sensor_packets + self.gps_packets + radar_notifications + prompt_inputs,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
 

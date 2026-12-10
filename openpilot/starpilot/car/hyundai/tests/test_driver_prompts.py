@@ -7,6 +7,8 @@ from openpilot.starpilot.car.hyundai.driver_prompts import (
   BRAKE_TO_STOP_EVENT, CURVE_COOLDOWN_S, CURVE_LAT_ACCEL_CLEAR, CURVE_LAT_ACCEL_TRIGGER, CURVE_MAX_DISPLAY_S,
   CURVE_MIN_SPEED, CURVE_SUSTAIN_S, PASSING_COOLDOWN, PASSING_SUSTAIN_TIME, RETURN_CLEAR_TIME, RETURN_FALLBACK_TIME,
   RETURN_MIN_DELAY, SHARP_CURVE_EVENT, SHARP_CURVE_KEY, TRAFFIC_STOPPED_COOLDOWN_S, TRAFFIC_STOPPED_EVENT,
+  NAV_MANEUVER_SUPPRESS_M, NAV_MAX_AGE_NS, STOP_SIGN_EVENT, STOP_SIGN_HOLD_NS, STOP_SIGN_KEY, StockStopSignWatch,
+  nav_maneuver_near, navigation_maneuver_near, stop_sign_brake_needed, stop_sign_distance_now,
   TRAFFIC_STOPPED_KEY, TRAFFIC_STOPPED_MAX_DISPLAY_S, PassingAssist, ReturnRightAssist, SharpCurveWarning,
   TrafficStoppedWarning, brake_to_stop_distance, brake_to_stop_needed, parking_close_zones, parking_obstacle_active,
   predicted_lateral_accel, stock_cruise_warning, time_to_reach,
@@ -325,6 +327,194 @@ class WarningSettingsTests(unittest.TestCase):
     from openpilot.starpilot.car.hyundai.driver_prompt_settings import parking_supported
     self.assertTrue(parking_supported(NS(carFingerprint=CAR.HYUNDAI_SANTA_FE_2022)))
     self.assertFalse(parking_supported(NS(carFingerprint=CAR.HYUNDAI_SONATA)))
+
+  def test_stop_sign_setting_registered_default_off(self):
+    from pathlib import Path
+    from openpilot.starpilot.car.hyundai.driver_prompt_settings import KEYS
+    from openpilot.starpilot.ui.feature_defaults import BOOL_DEFAULTS
+    from openpilot.starpilot.ui.vehicle_bool import VEHICLE_BOOL_KEYS, confirmation_question
+    self.assertIn(STOP_SIGN_KEY, KEYS)
+    self.assertIn(STOP_SIGN_KEY, VEHICLE_BOOL_KEYS)
+    self.assertIs(BOOL_DEFAULTS[STOP_SIGN_KEY], False)
+    header = (Path(__file__).resolve().parents[4] / "common" / "params_keys.h").read_text()
+    self.assertIn('{"StockStopSignAlerts", {PERSISTENT, BOOL, "0"}}', header)
+    import sys
+    # panda_wake_feature loads libusb at import; only its LABELS table is consulted here.
+    with patch.dict(sys.modules, {'openpilot.starpilot.ui.panda_wake_feature': NS(LABELS={})}):
+      for value in ("On", "Off"):
+        self.assertIn("extra processing", confirmation_question(NS(key=STOP_SIGN_KEY, value=value)))
+
+  def test_stop_sign_off_by_default_in_prompts(self):
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    self.assertFalse(driver_prompts.DriverPrompts(params=None).stop_sign_enabled)
+    with patch.object(driver_prompts, "read_saved", lambda params, key, limit: (None, True)):
+      prompts = driver_prompts.DriverPrompts(params=None)
+      prompts._preferences(1)
+    self.assertFalse(prompts.stop_sign_enabled)
+    with patch.object(driver_prompts, "read_saved",
+                      lambda params, key, limit: (b'1', True) if key == STOP_SIGN_KEY else (None, True)):
+      prompts = driver_prompts.DriverPrompts(params=None)
+      prompts._preferences(1)
+    self.assertTrue(prompts.stop_sign_enabled)
+
+
+NAV_NOW = 50_000_000_000
+
+
+def nav_sm(kind='off ramp', modifier='right', distance=500., *, age_ns=500_000_000, status='guiding', enabled=True,
+           valid=True, version=2):
+  instruction = NS(maneuverType=kind, maneuverModifier=modifier, distanceMeters=distance)
+  envelope = NS(navigation=NS(version=version, enabled=enabled, status=status, instruction=instruction))
+  return FakeSM(messages={'starpilotNavigation': envelope}, valid={'starpilotNavigation': valid},
+                logMonoTime={'starpilotNavigation': NAV_NOW - age_ns})
+
+
+class NavigationManeuverTests(unittest.TestCase):
+  def test_lane_dependent_maneuvers_within_range(self):
+    for kind, modifier in (('off ramp', 'right'), ('fork', 'left'), ('turn', 'right'), ('end of road', 'left'),
+                           ('roundabout', 'right'), ('exit roundabout', 'right'), ('on ramp', 'left'), ('arrive', 'right'),
+                           ('merge', 'straight'), ('off_ramp', 'slight right')):
+      with self.subTest(kind=kind):
+        self.assertTrue(nav_maneuver_near(kind, modifier, 500.))
+        self.assertTrue(nav_maneuver_near(kind, modifier, NAV_MANEUVER_SUPPRESS_M))
+        self.assertFalse(nav_maneuver_near(kind, modifier, NAV_MANEUVER_SUPPRESS_M + 1.))
+
+  def test_passive_or_invalid_maneuvers(self):
+    for kind, modifier in (('continue', 'straight'), ('new name', 'straight'), ('depart', 'straight'),
+                           ('notification', 'straight'), ('turn', 'straight'), ('', 'right')):
+      with self.subTest(kind=kind):
+        self.assertFalse(nav_maneuver_near(kind, modifier, 100.))
+    for distance in (-1., float('nan'), float('inf'), None, 'x'):
+      self.assertFalse(nav_maneuver_near('off ramp', 'right', distance))
+
+  def test_fresh_guidance_only(self):
+    self.assertTrue(navigation_maneuver_near(nav_sm(), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(distance=2000.), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(age_ns=NAV_MAX_AGE_NS + 1), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(age_ns=-1), NAV_NOW))  # from the future
+    self.assertFalse(navigation_maneuver_near(nav_sm(status='routing'), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(enabled=False), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(valid=False), NAV_NOW))
+    self.assertFalse(navigation_maneuver_near(nav_sm(version=1), NAV_NOW))
+
+  def test_missing_navigation_is_not_an_error(self):
+    self.assertFalse(navigation_maneuver_near(FakeSM(messages={}, valid={}, logMonoTime={}), NAV_NOW))
+    never_seen = FakeSM(messages={'starpilotNavigation': NS()}, valid={'starpilotNavigation': False},
+                        logMonoTime={'starpilotNavigation': 0})
+    self.assertFalse(navigation_maneuver_near(never_seen, NAV_NOW))
+
+  def test_passing_suppressed_near_maneuver(self):
+    self.assertFalse(any(run_passing(PassingAssist(), 20., maneuver_near=True)))
+    assist = PassingAssist()
+    run_passing(assist, PASSING_SUSTAIN_TIME - 1.)
+    run_passing(assist, 1., maneuver_near=True)  # the sustain restarts after the maneuver
+    self.assertFalse(any(run_passing(assist, PASSING_SUSTAIN_TIME - 1.)))
+    self.assertEqual(run_passing(assist, 2.).count(True), 1)
+
+  def test_return_right_dropped_near_maneuver(self):
+    assist = ReturnRightAssist()
+    run_return(assist, 2., left_lane_change_active=True)
+    run_return(assist, 1., maneuver_near=True)
+    self.assertFalse(any(run_return(assist, RETURN_FALLBACK_TIME + 5.)))
+
+  def test_update_passes_maneuver_to_both_suggestions(self):
+    from openpilot.cereal import log
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    seen = []
+    for sm_nav in (nav_sm(), nav_sm(distance=2000.)):
+      prompts = driver_prompts.DriverPrompts(params=None)
+      prompts.next_refresh_ns = 2 ** 62
+      prompts.passing_enabled, prompts.parking_enabled = True, False
+      prompts.brake_to_stop_enabled = prompts.sharp_curve_enabled = prompts.traffic_stopped_enabled = False
+      calls = {}
+      prompts.passing = NS(update=lambda dt, calls=calls, **kw: calls.setdefault('passing', kw['maneuver_near']) and False)
+      prompts.return_right = NS(update=lambda dt, calls=calls, **kw: calls.setdefault('return', kw['maneuver_near']) and False)
+      meta = NS(laneChangeState=log.LaneChangeState.off, laneChangeDirection=log.LaneChangeDirection.none)
+      sm_nav.messages.update({'modelV2': NS(meta=meta), 'radarState': NS(leadOne=NS(present=True, dRel=40., vLead=20.))})
+      sm_nav.valid.update({'modelV2': True, 'radarState': True})
+      sm_nav.logMonoTime['starpilotCarState'] = 0
+      sm_nav.seen = {'starpilotCarState': False}
+      CS = NS(vEgo=22., vCruise=110., canValid=True, canTimeout=False, leftBlindspot=False, rightBlindspot=False,
+              leftBlinker=False, rightBlinker=False, gearShifter=None, cruiseState=NS(enabled=True))
+      with patch.object(driver_prompts, "adjacent_lane_available", lambda *args: True):
+        self.assertEqual(prompts.update(sm_nav, CS, engaged=True, now_ns=NAV_NOW), [])
+      seen.append(calls)
+    self.assertEqual(seen, [{'passing': True, 'return': True}, {'passing': False, 'return': False}])
+
+
+class StopSignTests(unittest.TestCase):
+  def test_distance_carried_forward_then_stale(self):
+    self.assertAlmostEqual(stop_sign_distance_now(10**9, 50., 10., 10**9 + 500_000_000), 45.)
+    self.assertIsNone(stop_sign_distance_now(10**9, 50., 10., 10**9 + STOP_SIGN_HOLD_NS + 1))
+    self.assertIsNone(stop_sign_distance_now(10**9, 50., 10., 10**9 - 1))
+    self.assertIsNone(stop_sign_distance_now(0, 50., 10., 10**9))
+    self.assertIsNone(stop_sign_distance_now(10**9, None, 10., 10**9))
+    self.assertIsNone(stop_sign_distance_now(10**9, float('nan'), 10., 10**9))
+
+  def test_brake_inside_comfortable_stop_distance_only(self):
+    v = 25 * CV.MPH_TO_MS
+    need = brake_to_stop_distance(v)
+    self.assertTrue(stop_sign_brake_needed(need - 1., v))
+    self.assertFalse(stop_sign_brake_needed(need + 5., v))
+    self.assertFalse(stop_sign_brake_needed(None, v))
+    self.assertFalse(stop_sign_brake_needed(5., 0.5))  # effectively stopped
+
+  def test_car_stopped_before_the_sign(self):
+    self.assertFalse(stop_sign_brake_needed(20., 9., lead_distance=15.))
+    self.assertTrue(stop_sign_brake_needed(20., 9., lead_distance=60.))
+
+  def test_priority_with_brake_to_stop_at_the_top(self):
+    self.assertEqual(stock_cruise_warning(True, True, True, True), STOP_SIGN_EVENT)
+    self.assertEqual(stock_cruise_warning(False, True, True, True), STOP_SIGN_EVENT)
+    self.assertEqual(stock_cruise_warning(True, True, True, False), BRAKE_TO_STOP_EVENT)
+    self.assertEqual(stock_cruise_warning(False, True, True, False), TRAFFIC_STOPPED_EVENT)
+
+  def make_watch(self, confirmed_ns, distance_m):
+    watch = StockStopSignWatch.__new__(StockStopSignWatch)
+    watch.confirmation = NS(distance_m=distance_m, observe_message=lambda sm, **kw: confirmed_ns, reset=lambda: None)
+    watch.confirmed_ns, watch.distance_m = 0, None
+    return watch
+
+  def watch_sm(self, lead=None):
+    return FakeSM(messages={'deviceState': NS(startedMonoTime=1), 'radarState': NS(leadOne=lead or NS(present=False, dRel=0.))})
+
+  def test_watch_uses_confirmed_range_and_holds_it(self):
+    now = 10 ** 10
+    watch = self.make_watch(now - 100_000_000, 20.)
+    with patch.object(StockStopSignWatch, "_boot_offset_ns", staticmethod(lambda: 0)):
+      self.assertTrue(watch.update(self.watch_sm(), NS(vEgo=13.), now))
+      watch.confirmation.observe_message = lambda sm, **kw: 0  # one unmatched frame
+      self.assertTrue(watch.update(self.watch_sm(), NS(vEgo=13.), now + 200_000_000))
+      self.assertFalse(watch.update(self.watch_sm(), NS(vEgo=13.), now + STOP_SIGN_HOLD_NS + 1))
+      watch = self.make_watch(now, 20.)
+      self.assertFalse(watch.update(self.watch_sm(NS(present=True, dRel=12.)), NS(vEgo=13.), now))
+
+  def test_watch_failure_is_contained(self):
+    watch = self.make_watch(10 ** 10, 20.)
+    with patch.object(StockStopSignWatch, "_boot_offset_ns", staticmethod(lambda: 0)):
+      self.assertFalse(watch.update(FakeSM(messages={}), NS(vEgo=13.), 10 ** 10))
+    with patch.object(StockStopSignWatch, "_boot_offset_ns", staticmethod(lambda: None)):
+      self.assertFalse(self.make_watch(10 ** 10, 20.).update(self.watch_sm(), NS(vEgo=13.), 10 ** 10))
+
+
+class StopSignUpdateTests(unittest.TestCase):
+  NOW = StockCruiseUpdateTests.NOW
+
+  def run_sign(self, *, sign, enabled=True, cp_long=False, brake=False):
+    driver_prompts, prompts = StockCruiseUpdateTests.make(self)
+    prompts.stop_sign_enabled = enabled
+    prompts.stock_stop_sign = NS(update=lambda *args: sign, reset=lambda: None)
+    return StockCruiseUpdateTests.run_updates(self, prompts, driver_prompts, brake=brake, cp_long=cp_long)
+
+  def test_sign_wins_over_everything(self):
+    self.assertTrue(all(r == [STOP_SIGN_EVENT] for r in self.run_sign(sign=True, brake=True)))
+
+  def test_off_by_setting_or_on_openpilot_longitudinal(self):
+    self.assertNotIn([STOP_SIGN_EVENT], self.run_sign(sign=True, enabled=False))
+    self.assertFalse(any(self.run_sign(sign=True, cp_long=True)))
+
+  def test_no_sign_falls_through(self):
+    self.assertEqual(self.run_sign(sign=False)[-1], [TRAFFIC_STOPPED_EVENT])
 
 
 if __name__ == '__main__':

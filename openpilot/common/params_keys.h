@@ -51,6 +51,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BrakeToStopAlerts", {PERSISTENT, BOOL, "1"}},
     {"SharpCurveAlerts", {PERSISTENT, BOOL, "1"}},
     {"TrafficStoppedAlerts", {PERSISTENT, BOOL, "1"}},
+    {"StockStopSignAlerts", {PERSISTENT, BOOL, "0"}},
     {"VoltSNG", {PERSISTENT, BOOL, "0"}},
     {"GMAutoHold", {PERSISTENT, BOOL, "0"}},
     {"VoltOnePedalMode", {PERSISTENT, BOOL, "0"}},
