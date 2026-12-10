@@ -6,6 +6,7 @@ VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "Alpha
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
                               "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
+                              "SharpCurveAlerts", "TrafficStoppedAlerts",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
 
 
@@ -71,6 +72,10 @@ def confirmation_question(request):
     return f"{verb} Passing Assist? It only suggests passes and returns; you confirm each one with the turn signal."
   if request.key == "BrakeToStopAlerts":
     return f"{verb} the Brake to Stop warning for red lights while using factory cruise?"
+  if request.key == "SharpCurveAlerts":
+    return f"{verb} the Sharp Curve warning while using factory cruise? It only tells you to slow down."
+  if request.key == "TrafficStoppedAlerts":
+    return f"{verb} the Traffic Stopped Ahead warning while using factory cruise? The car's own collision warning is unchanged."
   if request.key == "ParkingSensorAlerts":
     return f"{verb} on-screen alerts from the factory parking sensors?"
   raise ValueError("Unsupported vehicle preference")

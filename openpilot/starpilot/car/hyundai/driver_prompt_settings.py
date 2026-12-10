@@ -2,11 +2,13 @@
 
 from dataclasses import replace
 
-from openpilot.starpilot.car.hyundai.driver_prompts import BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY
+from openpilot.starpilot.car.hyundai.driver_prompts import (
+  BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY,
+)
 from openpilot.starpilot.saved_document import commit_exact
 from openpilot.starpilot.vehicle_selection import read_selection
 
-KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY)
+KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY)
 
 
 def eligible(cp):
@@ -65,6 +67,13 @@ def rows(owner, configurable):
   brake = owner._bool_row(BRAKE_TO_STOP_KEY, "Brake to Stop Warning", allowed,
                           "On factory cruise, warns when to brake for a red light with no car stopped ahead. "
                           "Factory cruise cannot be slowed to a stop by StarPilot.")
-  shown = (passing, parking, brake) if parking_supported(owner.vehicle_params()) else (passing, brake)
+  curve = owner._bool_row(SHARP_CURVE_KEY, "Sharp Curve Warning", allowed,
+                          "On factory cruise, warns to slow down when the road ahead curves more sharply than "
+                          "is comfortable at the current speed.")
+  traffic = owner._bool_row(TRAFFIC_STOPPED_KEY, "Traffic Stopped Warning", allowed,
+                            "On factory cruise, gives an early heads-up when traffic ahead is stopped, "
+                            "before the car's own collision warning would.")
+  shown = ((passing, parking, brake, curve, traffic) if parking_supported(owner.vehicle_params()) else
+           (passing, brake, curve, traffic))
   return tuple(replace(row, available=row.available and owner._readable(row.key), capability=identity)
                for row in shown)
