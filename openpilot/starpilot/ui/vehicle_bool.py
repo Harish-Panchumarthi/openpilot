@@ -6,7 +6,7 @@ VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "Alpha
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
                               "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
-                              "SharpCurveAlerts", "TrafficStoppedAlerts",
+                              "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
 
 
@@ -76,6 +76,9 @@ def confirmation_question(request):
     return f"{verb} the Sharp Curve warning while using factory cruise? It only tells you to slow down."
   if request.key == "TrafficStoppedAlerts":
     return f"{verb} the Traffic Stopped Ahead warning while using factory cruise? The car's own collision warning is unchanged."
+  if request.key == "StockStopSignAlerts":
+    return (f"{verb} the Stop Sign warning while using factory cruise? " +
+            "It runs the camera stop-sign model during factory-cruise drives, which uses extra processing. It only tells you to brake.")
   if request.key == "ParkingSensorAlerts":
     return f"{verb} on-screen alerts from the factory parking sensors?"
   raise ValueError("Unsupported vehicle preference")

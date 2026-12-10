@@ -33,6 +33,10 @@ def requested(params, feature: str, *, include_auxiliary: bool = False, saved_sl
   if feature == 'vision_stop':
     return (_read(params, 'ForceStops', 8) == (b'1', True) and
             _read(params, 'SafeMode', 8) in ((None, True), (b'0', True)))
+  if feature == 'stock_stop_sign':
+    # Opt-in factory-cruise stop-sign warning (Hyundai driver prompts). Advisory only.
+    return (_read(params, 'StockStopSignAlerts', 8) == (b'1', True) and
+            _read(params, 'SafeMode', 8) in ((None, True), (b'0', True)))
   if feature == 'conditional':
     raw, document_readable = _read(params, 'ConditionalModeConfig')
     safe, safe_readable = _read(params, 'SafeMode', 8)
@@ -69,6 +73,10 @@ def enabled(params, cp, feature: str, environment: Mapping[str, str], *, saved_s
   """Preserve explicit replay opt-ins and each vehicle capability."""
   if feature == 'vision_stop':
     return bool(longitudinal_supported(cp) and requested(params, feature))
+  if feature == 'stock_stop_sign':
+    # Factory cruise only: an openpilot-longitudinal car never admits this, so its vision gating is unchanged.
+    from openpilot.starpilot.car.hyundai.driver_prompt_settings import stock_stop_sign_supported
+    return bool(stock_stop_sign_supported(cp) and requested(params, feature))
   flags = {'conditional': 'CONDITIONAL_MODE_REPLAY_RUNTIME', 'curve': 'CURVE_REPLAY_RUNTIME',
            'aol': 'AOL_REPLAY_RUNTIME',
            'slc': 'SLC_REPLAY_RUNTIME', 'vision': 'SLC_VISION_DEVELOPMENT',

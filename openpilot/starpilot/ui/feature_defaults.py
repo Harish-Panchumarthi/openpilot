@@ -29,6 +29,7 @@ BOOL_DEFAULTS = {
   "BrakeToStopAlerts": True,
   "SharpCurveAlerts": True,
   "TrafficStoppedAlerts": True,
+  "StockStopSignAlerts": False,
   "ReverseCruise": False, "ToyotaAutoHold": False, "SNGHack": False, "JeepBrakeHold": False, "VoltSNG": False, "GMAutoHold": False, "VoltOnePedalMode": False,
   "RemapCancelToDistance": False, "LongPitch": True, "DisableOpenpilotLongitudinal": False,
   "SpeedLimitController": False, "ShowSpeedLimits": True,

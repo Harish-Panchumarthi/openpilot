@@ -16,7 +16,15 @@ predicted path ahead would need more lateral acceleration than CURVE_LAT_ACCEL_T
 current speed, it asks the driver to slow down.
 Traffic stopped: on factory cruise, an earlier and gentler heads-up than the car's own forward
 collision warning when a radar lead ahead is stopped and is 4-8 s away at the current closing speed.
-At most one factory-cruise warning shows at a time: Brake to Stop, then Traffic Stopped, then Sharp Curve.
+Stop sign ahead (opt-in, StockStopSignAlerts): on factory cruise, when the camera stop-sign model has
+confirmed a sign and its estimated range is inside the comfortable stopping distance at the current
+speed with no car stopped before it, it tells the driver to brake. Enabling it starts the vision
+process (extra processing) on factory cruise; openpilot-longitudinal cars are unaffected.
+At most one factory-cruise warning shows at a time: Stop Sign / Brake to Stop, then Traffic Stopped,
+then Sharp Curve.
+Navigation: while route guidance has a lane-dependent maneuver (turn, ramp, fork, exit, roundabout,
+arrival) within NAV_MANEUVER_SUPPRESS_M, passing and return-to-right suggestions stay quiet; the driver
+needs to position for the maneuver, not change lanes for speed.
 """
 
 import math
@@ -31,16 +39,18 @@ PARKING_EVENT = 'parkingObstacle'
 BRAKE_TO_STOP_EVENT = 'brakeToStop'
 SHARP_CURVE_EVENT = 'sharpCurve'
 TRAFFIC_STOPPED_EVENT = 'trafficStopped'
+STOP_SIGN_EVENT = 'stopSignAhead'
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
-               TRAFFIC_STOPPED_EVENT)
+               TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
-HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT)
+HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
 BRAKE_TO_STOP_KEY = 'BrakeToStopAlerts'
 SHARP_CURVE_KEY = 'SharpCurveAlerts'
 TRAFFIC_STOPPED_KEY = 'TrafficStoppedAlerts'
+STOP_SIGN_KEY = 'StockStopSignAlerts'  # default off: runs the camera stop-sign model on factory cruise
 PREFERENCE_REFRESH_NS = 1_000_000_000
 MAX_STEP_S = 0.1  # a longer gap between updates is a pause, not elapsed driving
 
@@ -94,6 +104,20 @@ TRAFFIC_STOPPED_MAX_DISPLAY_S = 4.0  # s
 TRAFFIC_STOPPED_COOLDOWN_S = 15.0  # s after a prompt ends before another
 TRAFFIC_STOPPED_MIN_CLOSING = 0.5  # m/s
 
+# Stop sign ahead on factory cruise (camera stop-sign model, opt-in).
+# A confirmed sign range is carried forward (minus the distance driven) this long between camera samples,
+# so one unmatched frame does not flicker the warning; matches the producer's STOP_MAX_AGE_NS.
+STOP_SIGN_HOLD_NS = 1_500_000_000
+
+# Navigation maneuvers that quiet passing / return-to-right suggestions.
+NAV_SERVICE = 'starpilotNavigation'
+# 800 m is about 30 s at highway speed: enough to finish a pass, return and still reach the exit lane,
+# so within this distance a lane change for speed works against the route.
+NAV_MANEUVER_SUPPRESS_M = 800.0
+NAV_MAX_AGE_NS = 3_000_000_000  # navigationd publishes at 1 Hz; older guidance is ignored
+# Maneuver types (Mapbox vocabulary, spaces/underscores ignored) that do not need a particular lane.
+NAV_PASSIVE_MANEUVERS = frozenset(('', 'continue', 'newname', 'depart', 'notification'))
+
 
 class PassingAssist:
   def __init__(self):
@@ -102,8 +126,10 @@ class PassingAssist:
 
   def update(self, dt: float, *, enabled: bool, v_ego: float, target_speed: float, lead_present: bool,
              lead_distance: float, lead_speed: float, left_lane_open: bool, left_blindspot: bool,
-             blinker_on: bool, lane_change_active: bool) -> bool:
-    """Advance by dt seconds; True on the update a pass should be suggested."""
+             blinker_on: bool, lane_change_active: bool, maneuver_near: bool = False) -> bool:
+    """Advance by dt seconds; True on the update a pass should be suggested.
+
+    maneuver_near: a navigation maneuver needing a lane is close, so no pass is suggested."""
     self.cooldown = max(self.cooldown - dt, 0.0)
     # The driver acting on it (or changing lanes for any reason) starts a new cooldown.
     if blinker_on or lane_change_active:
@@ -113,7 +139,8 @@ class PassingAssist:
 
     slower_lead = (lead_present and 0.0 < lead_distance <= PASSING_MAX_LEAD_DISTANCE and
                    lead_speed < target_speed - PASSING_SPEED_DEFICIT)
-    if not (enabled and slower_lead and v_ego >= PASSING_MIN_SPEED and left_lane_open and not left_blindspot):
+    if not (enabled and slower_lead and v_ego >= PASSING_MIN_SPEED and left_lane_open and not left_blindspot and
+            not maneuver_near):
       self.sustain = 0.0
       return False
 
@@ -134,8 +161,11 @@ class ReturnRightAssist:
     self.saw_right_vehicle = False
 
   def update(self, dt: float, *, enabled: bool, v_ego: float, right_lane_open: bool, right_blindspot: bool,
-             left_blinker: bool, right_blinker: bool, left_lane_change_active: bool) -> bool:
-    """Advance by dt seconds; True on the update a return should be suggested."""
+             left_blinker: bool, right_blinker: bool, left_lane_change_active: bool, maneuver_near: bool = False) -> bool:
+    """Advance by dt seconds; True on the update a return should be suggested.
+
+    maneuver_near: a navigation maneuver needing a lane is close; the pending return is dropped and the
+    driver positions for the maneuver instead."""
     if left_lane_change_active:
       self.in_left_change = True
       self.pending = False
@@ -149,8 +179,8 @@ class ReturnRightAssist:
 
     if not self.pending:
       return False
-    if not enabled or right_blinker:
-      self.pending = False  # disengaged, or the driver is already moving back
+    if not enabled or right_blinker or maneuver_near:
+      self.pending = False  # disengaged, the driver is already moving back, or a maneuver needs a lane
       return False
 
     self.elapsed += dt
@@ -200,6 +230,54 @@ def brake_to_stop_needed(light: bool, v_ego: float, stop_distance: float | None,
   if lead_distance is not None and lead_distance < stop_distance + BRAKE_TO_STOP_LEAD_MARGIN:
     return False
   return max(float(stop_distance), 0.0) <= brake_to_stop_distance(v_ego)
+
+
+def _maneuver_word(value) -> str:
+  return str(value or '').replace(' ', '').replace('_', '').replace('-', '').lower()
+
+
+def nav_maneuver_near(maneuver_type, maneuver_modifier, distance_m, limit_m: float = NAV_MANEUVER_SUPPRESS_M) -> bool:
+  """Whether an upcoming maneuver needs a particular lane and is within limit_m."""
+  kind = _maneuver_word(maneuver_type)
+  if kind in NAV_PASSIVE_MANEUVERS or (kind == 'turn' and _maneuver_word(maneuver_modifier) in ('', 'straight')):
+    return False
+  try:
+    distance_m = float(distance_m)
+  except (TypeError, ValueError):
+    return False
+  return math.isfinite(distance_m) and 0.0 <= distance_m <= limit_m
+
+
+def navigation_maneuver_near(sm, now_ns: int) -> bool:
+  """Fresh route guidance has a lane-dependent maneuver close ahead. Missing, stale or idle
+  navigation is simply False: navigation is optional and never blocks anything else."""
+  from openpilot.starpilot.navigation.wire import navigation_state
+  try:
+    stamp = int(sm.logMonoTime[NAV_SERVICE])
+    if not sm.valid[NAV_SERVICE] or not 0 < stamp <= now_ns <= stamp + NAV_MAX_AGE_NS:
+      return False
+    nav = navigation_state(sm[NAV_SERVICE])
+    if nav is None or not nav.enabled or nav.status != 'guiding':
+      return False
+    instruction = nav.instruction
+    return nav_maneuver_near(instruction.maneuverType, instruction.maneuverModifier, instruction.distanceMeters)
+  except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+    return False
+
+
+def stop_sign_distance_now(confirmed_ns: int, distance_m: float | None, v_ego: float, now_ns: int) -> float | None:
+  """Range (m) to a confirmed stop sign now, carried forward from its camera sample; None if stale."""
+  if not confirmed_ns or distance_m is None or not math.isfinite(float(distance_m)):
+    return None
+  age_ns = now_ns - confirmed_ns
+  if not 0 <= age_ns <= STOP_SIGN_HOLD_NS:
+    return None
+  return float(distance_m) - max(float(v_ego), 0.0) * age_ns / 1e9
+
+
+def stop_sign_brake_needed(distance_m: float | None, v_ego: float, lead_distance: float | None = None) -> bool:
+  """Brake now for a confirmed stop sign: inside the comfortable stopping distance, no car stopped before it."""
+  return brake_to_stop_needed(distance_m is not None, v_ego, distance_m, lead_distance)
 
 
 def predicted_lateral_accel(model, v_ego: float, horizon_s: float = CURVE_LOOKAHEAD_S) -> float | None:
@@ -296,8 +374,12 @@ class TrafficStoppedWarning(_HeldWarning):
                       hold=eligible and ttr <= TRAFFIC_STOPPED_HOLD_TTR)
 
 
-def stock_cruise_warning(brake_to_stop: bool, traffic_stopped: bool, sharp_curve: bool) -> str | None:
-  """The one factory-cruise warning to show, by priority."""
+def stock_cruise_warning(brake_to_stop: bool, traffic_stopped: bool, sharp_curve: bool,
+                         stop_sign: bool = False) -> str | None:
+  """The one factory-cruise warning to show, by priority. A confirmed stop sign and the model's
+  stop share the top: both ask the driver to brake to a stop; the sign is the more specific text."""
+  if stop_sign:
+    return STOP_SIGN_EVENT
   if brake_to_stop:
     return BRAKE_TO_STOP_EVENT
   if traffic_stopped:
@@ -341,6 +423,49 @@ class StockStopWatch:
     return brake_to_stop_needed(self.light, float(CS.vEgo), self.horizon, lead_distance)
 
 
+class StockStopSignWatch:
+  """Confirmed camera stop signs (slcVisionObservation) for factory-cruise cars."""
+  def __init__(self):
+    from openpilot.starpilot.speed_limits.vision.stop_observation import StopConfirmation
+    self.confirmation = StopConfirmation()
+    self.confirmed_ns = 0
+    self.distance_m = None
+
+  def reset(self):
+    self.confirmation.reset()
+    self.confirmed_ns = 0
+    self.distance_m = None
+
+  @staticmethod
+  def _boot_offset_ns() -> int | None:
+    from openpilot.starpilot.speed_limits.vision.observation import clock_pair_ns
+    try:
+      pair = clock_pair_ns()
+    except (AttributeError, OSError):
+      return None
+    return None if pair is None else pair[1] - pair[0]
+
+  def update(self, sm, CS, now_ns: int) -> bool:
+    try:
+      offset = self._boot_offset_ns()
+      drive_id = int(sm['deviceState'].startedMonoTime)
+      if offset is None:
+        self.reset()
+        return False
+      confirmed = self.confirmation.observe_message(sm, now_ns=now_ns, now_boot_ns=now_ns + offset, drive_id=drive_id)
+      if confirmed and self.confirmation.distance_m is not None:
+        self.confirmed_ns, self.distance_m = int(confirmed), float(self.confirmation.distance_m)
+      v_ego = float(CS.vEgo)
+      lead = sm['radarState'].leadOne
+      lead_distance = float(lead.dRel) if lead.present else None
+      return stop_sign_brake_needed(stop_sign_distance_now(self.confirmed_ns, self.distance_m, v_ego, now_ns),
+                                    v_ego, lead_distance)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+      # The opt-in sign source is optional: its failure never takes the other prompts down.
+      self.reset()
+      return False
+
+
 def _alert(text1, text2, size, audible, duration, alert_type, event_type):
   from openpilot.selfdrive.selfdrived.events import Alert, AlertStatus, Priority, VisualAlert
   alert = Alert(text1, text2, AlertStatus.normal, size, Priority.LOW, VisualAlert.none, audible, duration)
@@ -360,7 +485,9 @@ class DriverPrompts:
     self.brake_to_stop_enabled = True
     self.sharp_curve_enabled = True
     self.traffic_stopped_enabled = True
+    self.stop_sign_enabled = False
     self.stock_stop = None
+    self.stock_stop_sign = None
     self.sharp_curve = SharpCurveWarning()
     self.traffic_stopped = TrafficStoppedWarning()
 
@@ -378,6 +505,8 @@ class DriverPrompts:
     traffic, traffic_ok = read_saved(self.params, TRAFFIC_STOPPED_KEY, 8)
     self.sharp_curve_enabled = not curve_ok or curve != b'0'  # default on
     self.traffic_stopped_enabled = not traffic_ok or traffic != b'0'  # default on
+    sign, sign_ok = read_saved(self.params, STOP_SIGN_KEY, 8)
+    self.stop_sign_enabled = sign_ok and sign == b'1'  # default off: extra camera processing
 
   def update(self, sm, CS, *, engaged: bool, now_ns: int, cp=None) -> list:
     """Advisory alerts for this update; never affects control."""
@@ -396,19 +525,20 @@ class DriverPrompts:
         left_change = (meta.laneChangeDirection == log.LaneChangeDirection.left and
                        meta.laneChangeState in (log.LaneChangeState.laneChangeStarting, log.LaneChangeState.laneChangeFinishing))
         set_speed = float(CS.vCruise) * CV.KPH_TO_MS if 0 < CS.vCruise < 255 else 0.0
+        maneuver_near = navigation_maneuver_near(sm, now_ns)
         if self.passing.update(
             dt, enabled=engaged, v_ego=float(CS.vEgo), target_speed=set_speed, lead_present=bool(lead.present),
             lead_distance=float(lead.dRel), lead_speed=float(lead.vLead),
             left_lane_open=adjacent_lane_available(model, -1, MIN_LANE_CHANGE_WIDTH_M),
             left_blindspot=bool(CS.leftBlindspot), blinker_on=bool(CS.leftBlinker or CS.rightBlinker),
-            lane_change_active=lane_change_active):
+            lane_change_active=lane_change_active, maneuver_near=maneuver_near):
           alerts.append(_alert("Slower Vehicle Ahead", "Left Lane Clear - Signal Left to Pass", AlertSize.mid,
                                AudibleAlert.prompt, PROMPT_DURATION, f"{PASSING_EVENT}/warning", PASSING_EVENT))
         if self.return_right.update(
             dt, enabled=engaged, v_ego=float(CS.vEgo),
             right_lane_open=adjacent_lane_available(model, 1, MIN_LANE_CHANGE_WIDTH_M),
             right_blindspot=bool(CS.rightBlindspot), left_blinker=bool(CS.leftBlinker),
-            right_blinker=bool(CS.rightBlinker), left_lane_change_active=left_change):
+            right_blinker=bool(CS.rightBlinker), left_lane_change_active=left_change, maneuver_near=maneuver_near):
           alerts.append(_alert("Vehicle Passed", "Right Lane Clear - Signal Right to Move Back", AlertSize.mid,
                                AudibleAlert.prompt, PROMPT_DURATION, f"{RETURN_RIGHT_EVENT}/warning", RETURN_RIGHT_EVENT))
 
@@ -430,6 +560,13 @@ class DriverPrompts:
         brake_to_stop = self.stock_stop.update(sm, CS, str(cp.carFingerprint), now_ns)
       elif self.stock_stop is not None:
         self.stock_stop.reset()
+      stop_sign = False
+      if self.stop_sign_enabled and stock_cruise and sm.valid['radarState']:
+        if self.stock_stop_sign is None:
+          self.stock_stop_sign = StockStopSignWatch()
+        stop_sign = self.stock_stop_sign.update(sm, CS, now_ns)
+      elif self.stock_stop_sign is not None:
+        self.stock_stop_sign.reset()
 
       v_ego = float(CS.vEgo)
       if self.traffic_stopped_enabled and stock_cruise and sm.valid['radarState']:
@@ -447,8 +584,11 @@ class DriverPrompts:
         sharp_curve = self.sharp_curve.reset()
 
       # One factory-cruise warning at a time, by priority.
-      shown = stock_cruise_warning(brake_to_stop, traffic_stopped, sharp_curve)
-      if shown == BRAKE_TO_STOP_EVENT:
+      shown = stock_cruise_warning(brake_to_stop, traffic_stopped, sharp_curve, stop_sign)
+      if shown == STOP_SIGN_EVENT:
+        alerts.append(_alert("Stop Sign Ahead", "Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
+                             f"{STOP_SIGN_EVENT}/warning", STOP_SIGN_EVENT))
+      elif shown == BRAKE_TO_STOP_EVENT:
         alerts.append(_alert("Stop Ahead", "Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
                              f"{BRAKE_TO_STOP_EVENT}/warning", BRAKE_TO_STOP_EVENT))
       elif shown == TRAFFIC_STOPPED_EVENT:

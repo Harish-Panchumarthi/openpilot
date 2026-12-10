@@ -89,7 +89,10 @@ def steering_learning(started: bool, params: Params, CP: car.CarParams) -> bool:
 def vision_slc_development(started: bool, params: Params, CP: car.CarParams) -> bool:
   from openpilot.starpilot.feature_runtime import enabled as feature_enabled
 
-  return started and (feature_enabled(params, CP, 'vision', os.environ) or feature_enabled(params, CP, 'vision_stop', os.environ))
+  # 'stock_stop_sign' is the opt-in factory-cruise stop-sign warning; it is never admitted with
+  # openpilot longitudinal, so the two existing terms alone decide for those cars.
+  return started and (feature_enabled(params, CP, 'vision', os.environ) or feature_enabled(params, CP, 'vision_stop', os.environ) or
+                      feature_enabled(params, CP, 'stock_stop_sign', os.environ))
 
 
 def galaxy_local(started: bool, params: Params, CP: car.CarParams) -> bool:
