@@ -289,6 +289,8 @@ struct StarPilotLongitudinalPlan @0xda96579883444c35 {
   departureAlertKind @7 :UInt8; # 0: none, 1: green-light advisory, 2: lead departing
   departureAlertMonoTime @8 :UInt64; # Original advisory model-source timestamp, ns
   extraBoostMps2 @9 :Float32;
+  stopKind @10 :UInt8; # display only: 0 none, 1 light, 2 sign, 3 other model stop
+  stopDistanceM @11 :Float32; # display only: tracked stop line (forcing) or approach distance
 }
 
 struct SlcState @0xa1680744031fdb2d {
