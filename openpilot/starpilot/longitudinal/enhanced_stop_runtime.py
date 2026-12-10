@@ -13,6 +13,7 @@ from openpilot.starpilot.conditional_mode.stop import (
 from openpilot.starpilot.lead_tracking import LeadDetector
 from openpilot.starpilot.longitudinal.enhanced_stop_hold import selected as always_hold_selected
 from openpilot.starpilot.longitudinal.enhanced_stop import EnhancedStop, StopFrame, StopPlan, vehicle_tune
+from openpilot.starpilot.longitudinal.missed_stop import MissedStopMonitor, StopContext, default_log_path
 from openpilot.starpilot.model_geometry import road_curvature, standstill_clear_horizon, standstill_release_speed
 from openpilot.starpilot.saved_source import read_saved
 from openpilot.starpilot.longitudinal.stop_resume import StopResume
@@ -87,6 +88,7 @@ class EnhancedStopRuntime:
     self.offset = 0
     self.options = CEMOptions()
     self.clock_offset = None
+    self.missed = MissedStopMonitor(path=default_log_path())
 
   def reset(self):
     self.vision_stop.reset()
@@ -96,6 +98,8 @@ class EnhancedStopRuntime:
     self.light.reset()
     self.lead.reset()
     self.plan = StopPlan()
+    if hasattr(self, 'missed'):
+      self.missed.reset()
 
   def _preferences(self, now_ns: int):
     if now_ns < self.next_refresh_ns:
@@ -145,6 +149,11 @@ class EnhancedStopRuntime:
                     drive_id < int(sm.recv_time[name] * 1e9) <= now_ns and
                     0 <= now_ns - int(sm.recv_time[name] * 1e9) <= SOURCE_AGE_NS for name in services)
       car, control, state, model = (sm[name] for name in ('carState', 'carControl', 'selfdriveState', 'modelV2'))
+      if current:
+        # Diagnostics only, before any early return: the brake disengages longitudinal this same
+        # cycle, so the last recorded (longitudinal-active) scene is what gets classified.
+        self.missed.on_sample(now_ns, brake_pressed=bool(car.brakePressed), speed_mps=float(car.vEgo),
+                              accel_mps2=float(car.aEgo))
       if ((not self.enabled and not takeoff_enabled) or (takeoff_enabled and not self.takeoff_preferences_valid) or
           not identity[1] or any(identity[2:]) or drive_id <= 0 or not current or
           not car.canValid or car.canTimeout or not (control.longActive or control.latActive) or
@@ -255,6 +264,15 @@ class EnhancedStopRuntime:
         elif model_stop and not (frame.sign or self.policy.sign_confirmed):
           offset_ft = 4
       self.plan = self.policy.step(frame, tune, offset_ft)
+      policy = self.policy
+      self.missed.record(StopContext(
+        sample_ns=now_ns, speed_mps=float(car.vEgo), enabled=self.enabled, perception=bool(perception_available),
+        light=bool(frame.light), sign=bool(frame.sign), horizon_m=horizon, forcing=bool(policy.forcing),
+        from_light=bool(policy.from_light), sign_confirmed=bool(policy.sign_confirmed),
+        stop_distance_m=float(policy.distance), commit_timer_s=float(policy.timer),
+        overridden=now_ns < policy.override_until_ns, lead_present=bool(lead.present),
+        lead_distance_m=float(lead.dRel), lead_masked=bool(policy.lead_masked), stop_before_lead=bool(stop_before_lead),
+        curve=bool(policy.curve_or_turn), blinker=bool(car.leftBlinker or car.rightBlinker)))
       if takeoff_enabled:
         self.plan = replace(self.plan, takeoff_light_observed=takeoff_observed, takeoff_light=takeoff_light)
       return self.plan

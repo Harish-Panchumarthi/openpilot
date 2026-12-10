@@ -775,6 +775,9 @@ class LongitudinalPlanner:
     hold.forceStopBraking = bool(self.force_stop_distance_braking and self.force_stop_plan.forcing and
                                 self.force_stop_plan.should_stop)
     hold.forceStopEpisodeMonoTime = self.force_stop_plan.episode_ns
+    hold.stopKind = int(self.force_stop_plan.stop_kind)
+    hold.stopDistanceM = float(self.force_stop_plan.tracked_distance_m if self.force_stop_plan.forcing else
+                               self.force_stop_plan.approach_distance_m)
     pm.send('longitudinalPlan', plan_send)
     hold.departureAlertKind, hold.departureAlertMonoTime = self.departure_notifications.sample(sm, self.CP, self)
     hold.extraBoostMps2 = float(self.extra_boost_mps2)

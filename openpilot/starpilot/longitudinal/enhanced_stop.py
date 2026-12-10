@@ -32,6 +32,9 @@ QUEUE_MAX_SPEED_MPS = 6.0
 # the latch the stop would be dropped as the car slows down for the line.
 LEAD_BEYOND_STOP_MARGIN_M = 3.0
 
+# What the stop is for, for display and diagnostics only (never a control input).
+STOP_KIND_NONE, STOP_KIND_LIGHT, STOP_KIND_SIGN, STOP_KIND_OTHER = range(4)
+
 
 @dataclass(frozen=True)
 class StopTune:
@@ -109,6 +112,7 @@ class StopPlan:
   episode_ns: int = 0
   model_approach_age_s: float | None = None
   sign_approach_decel: float | None = None
+  stop_kind: int = STOP_KIND_NONE
 
 
 class EnhancedStop:
@@ -144,6 +148,9 @@ class EnhancedStop:
     self.rolling_queue_track = None
     self.rolling_queue_source_ns = 0
     self.lead_beyond_stop = False
+    # Last step's gates, kept for missed-stop diagnostics only.
+    self.lead_masked = False
+    self.curve_or_turn = False
     self._clear_sign_estimate()
 
   def _clear_sign_estimate(self):
@@ -266,6 +273,7 @@ class EnhancedStop:
       frame.lead_distance_m > self.distance + LEAD_BEYOND_STOP_MARGIN_M))
     lead = ((frame.tracking_lead or (frame.lead_present and 0.0 < frame.lead_distance_m < tune.lead_veto_m)) and
             not self.lead_beyond_stop)
+    self.lead_masked = bool(lead)
     self._queue_step(frame, now, max(0.0, speed) * dt, lead)
     rolling_queue_clear = self._rolling_queue_clear(frame, now, tune)
     if lead and not rolling_queue_clear and self.standstill_reason not in ('sign', 'manual'):
@@ -277,6 +285,7 @@ class EnhancedStop:
       self.queue_sign_ns, self.queue_line = queue_sign_ns, queue_line
       self.rolling_queue_track, self.rolling_queue_source_ns = rolling_queue_track, rolling_queue_source_ns
       self.override_until_ns = override_until_ns
+      self.lead_masked = True
       return StopPlan(model_ns=now)
     if available and (frame.light or frame.raw_model_stopped) or frame.sign or self.queue_line is not None:
       if not frame.standstill:
@@ -288,6 +297,7 @@ class EnhancedStop:
     curved = available and abs(curvature) >= .003 and not stop_then_turn
     model_active = available and horizon < (108.0 if self.activation_gate and frame.light else 100.0)
     self.activation_gate = model_active and frame.light
+    self.curve_or_turn = bool(turn or curved or frame.driving_in_curve)
     spatial_permitted = available and now >= self.override_until_ns and not frame.driving_in_curve and not turn
     # Keep source-bound delivered braking for the stop sign handoff.
     braking = frame.acceleration_mps2
@@ -484,10 +494,14 @@ class EnhancedStop:
     model_approach = (tune.distance_control and self.forcing and model_path and not should_stop and
                       not frame.model_should_stop and not frame.sign and not self.sign_confirmed and
                       not frame.lead_present and self.queue_line is None and offset == 0. and tune.distance_bias_m == 0.)
+    if self.forcing:
+      stop_kind = STOP_KIND_SIGN if self.sign_confirmed else STOP_KIND_LIGHT if self.from_light else STOP_KIND_OTHER
+    else:
+      stop_kind = STOP_KIND_LIGHT if approach > 0 else STOP_KIND_NONE
     return StopPlan(now, ceiling, obstacle, self.forcing, should_stop,
                     max(0.0,self.distance) if self.forcing else 0.0, approach,
                     tune.jerk_scale if self.forcing or approach > 0 else 1.0, bool(held and self.forcing and not overridden),
                     resume_override=now < self.resume_until_ns, episode_ns=self.episode_ns,
                     model_approach_age_s=(now - self.episode_ns) / 1e9 if model_approach else None,
-                    sign_approach_decel=self.sign_approach_decel)
+                    sign_approach_decel=self.sign_approach_decel, stop_kind=stop_kind)
 
