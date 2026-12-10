@@ -291,6 +291,7 @@ struct StarPilotLongitudinalPlan @0xda96579883444c35 {
   extraBoostMps2 @9 :Float32;
   stopKind @10 :UInt8; # display only: 0 none, 1 light, 2 sign, 3 other model stop
   stopDistanceM @11 :Float32; # display only: tracked stop line (forcing) or approach distance
+  lateStopAlert @12 :Bool; # display only: a light stop was committed late (needs > 3 m/s^2); driver should brake or proceed if safe
 }
 
 struct SlcState @0xa1680744031fdb2d {

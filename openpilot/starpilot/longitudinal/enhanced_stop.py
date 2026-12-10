@@ -35,6 +35,46 @@ LEAD_BEYOND_STOP_MARGIN_M = 3.0
 # What the stop is for, for display and diagnostics only (never a control input).
 STOP_KIND_NONE, STOP_KIND_LIGHT, STOP_KIND_SIGN, STOP_KIND_OTHER = range(4)
 
+# Late light alert (display only, never a control input). The model has no light colour, so
+# Enhanced Stop cannot know a light is yellow; it can only notice that a light stop it commits
+# to is already close. Stopping at the tracked line then needs v^2 / (2 d) of deceleration.
+# 3.0 m/s^2 is well beyond Enhanced Stop's own approach profiles (0.65 / 1.0 m/s^2) and normal
+# comfortable braking (~2 m/s^2), and close to the planner's -3.5 m/s^2 braking limit, so the
+# driver is asked to decide (brake or proceed if safe). Enhanced Stop keeps braking either way.
+LATE_LIGHT_DECEL_MPS2 = 3.0
+LATE_LIGHT_MIN_SPEED_MPS = 6.7  # ~15 mph: below this a short stop is not urgent
+LATE_LIGHT_MIN_DISTANCE_M = .5
+LATE_LIGHT_ALERT_NS = 3_000_000_000
+
+# Opt-in smoother final approach (EnhancedStopSmoothFinish). The last SMOOTH_FINISH_TAPER_M
+# before the handoff point use SMOOTH_FINISH_DECEL; farther out the ceiling keeps the normal
+# decel but starts from the taper's entry speed, so it is continuous and never higher than
+# the default ceiling (braking is front-loaded, never reduced). The stop point is unchanged.
+SMOOTH_FINISH_TAPER_M = 10.0
+SMOOTH_FINISH_DECEL = .4
+
+
+def required_stop_decel(speed_mps: float, distance_m: float) -> float:
+  """Constant deceleration needed to stop from speed_mps within distance_m."""
+  if not math.isfinite(speed_mps) or not math.isfinite(distance_m) or speed_mps <= 0:
+    return 0.0
+  return speed_mps * speed_mps / (2 * max(distance_m, LATE_LIGHT_MIN_DISTANCE_M))
+
+
+def late_light(speed_mps: float, distance_m: float, threshold_mps2: float = LATE_LIGHT_DECEL_MPS2) -> bool:
+  """A light stop first committed this close needs urgent braking: the driver should decide."""
+  return bool(speed_mps >= LATE_LIGHT_MIN_SPEED_MPS and required_stop_decel(speed_mps, distance_m) > threshold_mps2)
+
+
+def approach_ceiling(decel: float, remaining_m: float, taper_m: float = 0.0, final_decel: float | None = None) -> float:
+  """Speed ceiling remaining_m before the handoff point; an optional gentler final taper."""
+  remaining = max(0.0, remaining_m)
+  if taper_m <= 0 or final_decel is None or not 0 < final_decel < decel:
+    return math.sqrt(2 * decel * remaining)
+  if remaining <= taper_m:
+    return math.sqrt(2 * final_decel * remaining)
+  return math.sqrt(2 * final_decel * taper_m + 2 * decel * (remaining - taper_m))
+
 
 @dataclass(frozen=True)
 class StopTune:
@@ -46,6 +86,9 @@ class StopTune:
   low_speed_hold_mps: float | None = None
   distance_control: bool = False
   distance_handoff: bool = False
+  # Smoother final approach; 0 keeps today's single-decel ceiling.
+  final_taper_m: float = 0.0
+  final_decel: float = SMOOTH_FINISH_DECEL
 
 
 def vehicle_tune(fingerprint: str) -> StopTune:
@@ -113,6 +156,7 @@ class StopPlan:
   model_approach_age_s: float | None = None
   sign_approach_decel: float | None = None
   stop_kind: int = STOP_KIND_NONE
+  late_light: bool = False  # display only: urgent driver alert, never a control input
 
 
 class EnhancedStop:
@@ -148,6 +192,8 @@ class EnhancedStop:
     self.rolling_queue_track = None
     self.rolling_queue_source_ns = 0
     self.lead_beyond_stop = False
+    self.late_light_until_ns = 0
+    self.late_light_decel = None
     # Last step's gates, kept for missed-stop diagnostics only.
     self.lead_masked = False
     self.curve_or_turn = False
@@ -397,7 +443,9 @@ class EnhancedStop:
     offset = max(-20, min(20, offset_ft)) * .3048
     approach = 0.0
     ceiling = None
+    smooth_ceiling = None
     native_stop = False
+    was_forcing = self.forcing
     was_model_approach = self.forcing and self.from_light
     if force and not overridden:
       if self.entry_speed is None and not frame.standstill:
@@ -458,8 +506,14 @@ class EnhancedStop:
         decel = SIGN_APPROACH_DECEL if frame.sign else MODEL_APPROACH_DECEL
         ceiling = math.sqrt(2 * decel * max(0, effective - tune.handoff_m))
         native_stop = ceiling <= .5
+        smooth_ceiling = approach_ceiling(decel, effective - tune.handoff_m, tune.final_taper_m, tune.final_decel)
         if tune.distance_control:
           ceiling = math.sqrt(2 * decel * max(0, effective - STOP_RESERVE_M))
+          smooth_ceiling = approach_ceiling(decel, effective - STOP_RESERVE_M, tune.final_taper_m, tune.final_decel)
+        if (not was_forcing and self.forcing and self.from_light and not self.sign_confirmed and
+            late_light(speed, effective)):
+          self.late_light_until_ns = now + LATE_LIGHT_ALERT_NS
+          self.late_light_decel = required_stop_decel(speed, effective)
     else:
       self.forcing = False
       self.entry_speed = None
@@ -474,6 +528,8 @@ class EnhancedStop:
         effective = approach + offset + tune.distance_bias_m
         if effective > tune.handoff_m:
           ceiling = math.sqrt(2 * MODEL_APPROACH_DECEL * (effective - tune.handoff_m))
+          smooth_ceiling = approach_ceiling(MODEL_APPROACH_DECEL, effective - tune.handoff_m,
+                                            tune.final_taper_m, tune.final_decel)
     self.previously_enabled = frame.enabled
     self.stop_requested = bool(self.forcing and (self.stop_requested or native_stop))
     if self.forcing and not self.episode_ns:
@@ -494,14 +550,21 @@ class EnhancedStop:
     model_approach = (tune.distance_control and self.forcing and model_path and not should_stop and
                       not frame.model_should_stop and not frame.sign and not self.sign_confirmed and
                       not frame.lead_present and self.queue_line is None and offset == 0. and tune.distance_bias_m == 0.)
+    if not (self.forcing and self.from_light and not self.sign_confirmed and not frame.standstill and
+            not overridden and now < self.late_light_until_ns):
+      self.late_light_until_ns = 0
+    late = self.late_light_until_ns > 0
     if self.forcing:
       stop_kind = STOP_KIND_SIGN if self.sign_confirmed else STOP_KIND_LIGHT if self.from_light else STOP_KIND_OTHER
     else:
       stop_kind = STOP_KIND_LIGHT if approach > 0 else STOP_KIND_NONE
+    # Native stop timing (should_stop) keeps the default ceiling; only the published cap tapers.
+    if ceiling is not None and smooth_ceiling is not None and ceiling > 0:
+      ceiling = min(ceiling, smooth_ceiling)
     return StopPlan(now, ceiling, obstacle, self.forcing, should_stop,
                     max(0.0,self.distance) if self.forcing else 0.0, approach,
                     tune.jerk_scale if self.forcing or approach > 0 else 1.0, bool(held and self.forcing and not overridden),
                     resume_override=now < self.resume_until_ns, episode_ns=self.episode_ns,
                     model_approach_age_s=(now - self.episode_ns) / 1e9 if model_approach else None,
-                    sign_approach_decel=self.sign_approach_decel, stop_kind=stop_kind)
+                    sign_approach_decel=self.sign_approach_decel, stop_kind=stop_kind, late_light=late)
 

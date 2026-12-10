@@ -32,6 +32,7 @@ from openpilot.selfdrive.selfdrived.events import Events, ET, Alert, EngagementA
 from openpilot.selfdrive.selfdrived.bookmarks import BookmarkCounter
 from openpilot.starpilot.bookmark_state import BookmarkCheckpoint
 from openpilot.starpilot.longitudinal.enhanced_stop_alert import HoldAlertState, EVENT_TYPE as FORCE_STOP_HOLD
+from openpilot.starpilot.longitudinal.enhanced_stop_alert import LATE_EVENT_TYPE as LATE_STOP_AHEAD, late_stop_alert_active
 from openpilot.selfdrive.selfdrived.helpers import (ExcessiveActuationCheck, jetlink_in_control, jetlink_lost_alert,
                                                     update_big_model_status, update_jetlink_swaps)
 from openpilot.starpilot.models import jetlink_adapter
@@ -1390,6 +1391,17 @@ class SelfdriveD:
       alerts.append(alert)
     else:
       clear_event_types.add(FORCE_STOP_HOLD)
+    # Enhanced Stop committed to a light that needs > 3 m/s^2 to stop at: the driver decides. Display only.
+    late_stop = late_stop_alert_active(self.sm, self.CP, enabled=self.enabled, brake_pressed=bool(CS.brakePressed),
+                                       now_ns=time.monotonic_ns()) and ET.WARNING in self.state_machine.current_alert_types
+    if late_stop:
+      alert = Alert("Late Stop Ahead", "Brake now or proceed if safe", log.SelfdriveState.AlertStatus.userPrompt,
+                    log.SelfdriveState.AlertSize.mid, AlertPriority.MID, car.CarControl.HUDControl.VisualAlert.none,
+                    log.SelfdriveState.AudibleAlert.warningSoft, 0.)
+      alert.alert_type, alert.event_type = "lateStopAhead/warning", LATE_STOP_AHEAD
+      alerts.append(alert)
+    else:
+      clear_event_types.add(LATE_STOP_AHEAD)
     from openpilot.starpilot.car.gm.radar_recovery import EVENT_TYPE as RADAR_RECOVERY_EVENT, RecoveryNotification
     if not hasattr(self, 'radar_recovery_notification'):
       self.radar_recovery_notification = RecoveryNotification()

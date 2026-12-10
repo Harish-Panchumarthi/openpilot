@@ -40,6 +40,8 @@ class StopContext:
   stop_before_lead: bool
   curve: bool
   blinker: bool
+  # The light stop is so close that stopping needs more than LATE_LIGHT_DECEL_MPS2 (late light).
+  late_light: bool = False
 
   @property
   def stop_scene(self) -> bool:
@@ -54,6 +56,8 @@ def classify(ctx: StopContext, accel_mps2: float) -> tuple[str, dict]:
     distance = max(ctx.stop_distance_m, 0.1)
     detail['requiredDecel'] = round(ctx.speed_mps ** 2 / (2 * distance), 2)
     detail['measuredAccel'] = round(accel_mps2, 2)
+    if ctx.late_light:
+      detail['lateLight'] = True
     return 'stopping_too_gently', detail
   if not ctx.enabled:
     return 'enhanced_stop_off', detail
