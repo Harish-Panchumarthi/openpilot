@@ -19,6 +19,17 @@ MAX_SCENE_DISTANCE = 120.0
 HORIZON_FRACTION = 0.14   # horizon line, as a fraction of the rect height
 EGO_FRACTION = 0.70       # where x=0 (the car's front bumper) lands; the whole car stays on screen
 LATERAL_GAIN = 1.6        # widen the road a little on short, wide screens
+COMPACT_SCENE_HEIGHT = 240.0  # the comma 4 screen the fixed pixel sizes (text, strokes, dots) were tuned on
+
+
+def pixel_scale(height: float) -> float:
+  """Multiplier for the scene's fixed pixel sizes, so taller screens (comma 3/3X) keep the comma 4 proportions.
+
+  Never below 1, so the comma 4 draws exactly as tuned.
+  """
+  if not math.isfinite(height):
+    return 1.0
+  return max(1.0, height / COMPACT_SCENE_HEIGHT)
 
 
 @dataclass(frozen=True)

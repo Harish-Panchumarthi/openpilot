@@ -16,7 +16,7 @@ import numpy as np
 from openpilot.starpilot.ui.raylib import rl
 from openpilot.cereal import log, messaging
 
-from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
+from openpilot.selfdrive.ui.onroad.model_scene_geometry import (
   MAX_SCENE_DISTANCE,
   STOP_KIND_LIGHT,
   STOP_KIND_SIGN,
@@ -36,6 +36,7 @@ from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
   nearest_tracks,
   octagon_points,
   path_palette,
+  pixel_scale,
   quad_triangles,
   raylib_triangle,
   road_edge_alpha,
@@ -45,7 +46,7 @@ from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
   smooth_series,
   stop_cue,
 )
-from openpilot.selfdrive.ui.mici.onroad.model_scene_messages import IdleSubMaster
+from openpilot.selfdrive.ui.onroad.model_scene_messages import IdleSubMaster
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.shader_polygon import Gradient, draw_polygon
@@ -167,6 +168,7 @@ class ModelSceneRenderer(Widget):
     self._font = gui_app.font(FontWeight.BOLD)
     self._font_normal = gui_app.font(FontWeight.NORMAL)
     self._proj = SceneProjection(0, 0, 1, 1)
+    self._px = 1.0  # fixed pixel sizes (text, strokes, dots) are tuned for the comma 4; scaled up on taller screens
 
     self._path_x: list[float] = []
     self._path_y: list[float] = []
@@ -252,6 +254,7 @@ class ModelSceneRenderer(Widget):
     self._last_t = now
 
     self._proj = SceneProjection(rect.x, rect.y, rect.width, rect.height)
+    self._px = pixel_scale(rect.height)
     self._draw_background(rect)
 
     model_ready = sm.recv_frame["modelV2"] >= ui_state.started_frame and len(sm["modelV2"].position.x) > 0
@@ -419,15 +422,17 @@ class ModelSceneRenderer(Widget):
 
   def _draw_stop_banner(self, rect: rl.Rectangle, text: str):
     # Compact pill at the top centre: clear of the HUD speed (top-left) and the alerts.
-    size = 15
+    px = self._px
+    size = round(15 * px)
     tw = measure_text_cached(self._font, text, size)
-    dot = 5
-    pad = 7
-    w = tw.x + 2 * pad + 2 * dot + 6
-    box = rl.Rectangle(rect.x + rect.width / 2 - w / 2, rect.y + 6, w, tw.y + 8)
+    dot = 5 * px
+    pad = 7 * px
+    gap = 6 * px
+    w = tw.x + 2 * pad + 2 * dot + gap
+    box = rl.Rectangle(rect.x + rect.width / 2 - w / 2, rect.y + 6 * px, w, tw.y + 8 * px)
     rl.draw_rectangle_rounded(box, 0.5, 8, BANNER_BG)
     rl.draw_circle(int(box.x + pad + dot), int(box.y + box.height / 2), dot, STOP_COLOR)
-    rl.draw_text_ex(self._font, text, rl.Vector2(box.x + pad + 2 * dot + 6, box.y + 4), size, 0, rl.WHITE)
+    rl.draw_text_ex(self._font, text, rl.Vector2(box.x + pad + 2 * dot + gap, box.y + 4 * px), size, 0, rl.WHITE)
 
   def _draw_lane_change_intent(self, sm):
     meta = sm["modelV2"].meta
@@ -446,11 +451,12 @@ class ModelSceneRenderer(Widget):
     y0 = self._lateral_on_path(base_x)
     tail = rl.Vector2(*self._proj.project(base_x, y0 + sign * 0.8))
     head = rl.Vector2(*self._proj.project(base_x + 8.0, y0 + sign * 3.4))
-    rl.draw_line_ex(tail, head, 5.0, color)
+    thick = 5.0 * self._px
+    rl.draw_line_ex(tail, head, thick, color)
     wing_a = rl.Vector2(*self._proj.project(base_x + 4.5, y0 + sign * 3.6))
     wing_b = rl.Vector2(*self._proj.project(base_x + 7.0, y0 + sign * 1.6))
-    rl.draw_line_ex(head, wing_a, 5.0, color)
-    rl.draw_line_ex(head, wing_b, 5.0, color)
+    rl.draw_line_ex(head, wing_a, thick, color)
+    rl.draw_line_ex(head, wing_b, thick, color)
 
   def _draw_blindspots(self, rect: rl.Rectangle, car_state):
     # Red lane-wide highlight beside the car, like Tesla's blind-spot warning.
@@ -492,14 +498,14 @@ class ModelSceneRenderer(Widget):
         cx = sum(p[0] for p in tail) / 4.0
         cy = sum(p[1] for p in tail) / 4.0
         w = abs(tail[2][0] - tail[0][0])
-        rl.draw_circle(int(cx), int(cy), max(w * 0.9, 2.0), TAIL_GLOW)
+        rl.draw_circle(int(cx), int(cy), max(w * 0.9, 2.0 * self._px), TAIL_GLOW)
     _fill_quad(car.tail_left, TAIL_BRAKE if braking else TAIL_DIM)
     _fill_quad(car.tail_right, TAIL_BRAKE if braking else TAIL_DIM)
     if highlight is not None:
       color = _rgba(highlight, 235)
       sil = car.silhouette
       for i in range(len(sil)):
-        rl.draw_line_ex(_v(sil[i]), _v(sil[(i + 1) % len(sil)]), 2.0, color)
+        rl.draw_line_ex(_v(sil[i]), _v(sil[(i + 1) % len(sil)]), 2.0 * self._px, color)
 
   def _draw_vehicles(self, sm, radar_state, lead_one_pos, v_ego: float, now: float):
     """Collect every other vehicle, then draw far-to-near so nearer cars overlap farther ones."""
@@ -551,15 +557,16 @@ class ModelSceneRenderer(Widget):
 
     # Labels last so no car covers them.
     for car, lead, color in labels:
-      self._draw_label(car, lead_label(lead.dRel, lead.vRel, ui_state.is_metric), color, 14)
+      self._draw_label(car, lead_label(lead.dRel, lead.vRel, ui_state.is_metric), color, round(14 * self._px))
 
   def _draw_label(self, car: CarModel, text: str, accent, size: int):
+    px = self._px
     tw = measure_text_cached(self._font, text, size)
-    pad = 4
-    box = rl.Rectangle(car.center_x - tw.x / 2 - pad, car.top_y - tw.y - 8, tw.x + 2 * pad, tw.y + 2)
+    pad = 4 * px
+    box = rl.Rectangle(car.center_x - tw.x / 2 - pad, car.top_y - tw.y - 8 * px, tw.x + 2 * pad, tw.y + 2 * px)
     rl.draw_rectangle_rounded(box, 0.5, 6, LABEL_BG)
-    rl.draw_rectangle_rounded_lines_ex(box, 0.5, 6, 1.5, _rgba(accent, 230))
-    rl.draw_text_ex(self._font, text, rl.Vector2(box.x + pad, box.y + 1), size, 0, rl.WHITE)
+    rl.draw_rectangle_rounded_lines_ex(box, 0.5, 6, 1.5 * px, _rgba(accent, 230))
+    rl.draw_text_ex(self._font, text, rl.Vector2(box.x + pad, box.y + px), size, 0, rl.WHITE)
 
   def _draw_ego(self, car_state):
     car = car_model(self._proj, -EGO_LENGTH, 0.0, length=EGO_LENGTH, width=EGO_WIDTH, height=1.65)
@@ -577,11 +584,11 @@ class ModelSceneRenderer(Widget):
       cx = sum(p[0] for p in tail) / 4.0
       cy = sum(p[1] for p in tail) / 4.0
       w = abs(tail[2][0] - tail[0][0])
-      rl.draw_circle(int(cx), int(cy), max(w * 1.4, 6.0), BLINKER_GLOW)
+      rl.draw_circle(int(cx), int(cy), max(w * 1.4, 6.0 * self._px), BLINKER_GLOW)
       _fill_quad(tail, BLINKER_COLOR)
       # Mirror repeater near the front of the roof on the same side.
       side_pt = car.roof[1] if tail is car.tail_left else car.roof[2]
-      rl.draw_circle(int(side_pt[0]), int(side_pt[1]), 3, BLINKER_COLOR)
+      rl.draw_circle(int(side_pt[0]), int(side_pt[1]), 3 * self._px, BLINKER_COLOR)
 
   def _draw_parking_sensors(self, sm, v_ego: float):
     if v_ego > PARKING_MAX_SPEED or not sm.valid.get("starpilotCarState", False):

@@ -144,7 +144,7 @@ DESCRIPTIONS = {
   'StarPortDedicatedWifi': "Joins the car's Wi-Fi on a second interface so the comma stays on its home Wi-Fi or phone hotspot.",
   'TeslaWakeOnCAN': 'Wakes comma when the Tesla wakes up, before you press the brake.',
   'RadarRecoveryAlert': 'Play a chime and show a brief message when a radar fault clears. You must re-engage manually.',
-  'CameraView': 'Chooses the camera view shown on the driving screen. Model (comma 4) replaces the camera with a '
+  'CameraView': 'Chooses the camera view shown on the driving screen. Model replaces the camera with a '
                 'bird\'s-eye scene of what the driving model and radar see.',
   'DeveloperSidebar': 'Shows live developer metrics on the right of the Big driving screen. Off gives that space back to the road view.',
   'DriverCamera': 'Shows the driver camera while reversing.',

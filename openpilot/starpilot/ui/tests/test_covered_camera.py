@@ -271,7 +271,9 @@ def test_large_camera_paint_is_unchanged(monkeypatch, request, lead_mode, metric
   state = replace(state, appearance=replace(state.appearance, show_lead_indicator=True, lead_info_mode=lead_mode, lead_info_metric=metric))
   session.view.camera_layer(rl.Rectangle(0, 0, 2160, 1080), state)
   kwargs = camera.render_camera_model_layer.call_args.kwargs
-  assert set(kwargs) == {'road_style', 'camera_view', 'reverse_driver', 'markers'}
+  # model_scene is the saved Model view (drawn only when no stream is selected); paint stays compact-only.
+  assert set(kwargs) == {'road_style', 'camera_view', 'reverse_driver', 'markers', 'model_scene'}
+  assert kwargs['model_scene'] is state.appearance.model_scene
   assert kwargs['road_style'] == state.customization['roadColors']['large']
   assert kwargs['markers'] == markers_for(state)
   assert (kwargs['markers'].info_mode, kwargs['markers'].metric) == (int(lead_mode), metric)
@@ -316,6 +318,16 @@ def test_large_shell_forwards_the_saved_camera_and_temporary_reverse(monkeypatch
   session.view.camera_layer(rl.Rectangle(0, 0, 2160, 1080), state)
   kwargs = camera.render_camera_model_layer.call_args.kwargs
   assert kwargs['camera_view'] is choice and kwargs['reverse_driver'] is reverse
+
+
+@pytest.mark.parametrize('model_scene', [False, True])
+def test_large_shell_forwards_the_saved_model_view(monkeypatch, request, model_scene):
+  camera = Mock()
+  session = make_session(monkeypatch, request, runtime_app.Profile.LARGE, camera)
+  state = OnroadState(True, True, 20, 80, SpeedLimitObservation())
+  state = replace(state, appearance=replace(state.appearance, camera_view=runtime_app.CameraViewChoice.NONE, model_scene=model_scene))
+  session.view.camera_layer(rl.Rectangle(0, 0, 2160, 1080), state)
+  assert camera.render_camera_model_layer.call_args.kwargs['model_scene'] is model_scene
 
 
 @pytest.mark.parametrize('profile,shape', [(runtime_app.Profile.COMPACT, 'curved'), (runtime_app.Profile.LARGE, 'bubble')])

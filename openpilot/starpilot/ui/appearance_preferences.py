@@ -17,7 +17,7 @@ class CameraViewChoice(IntEnum):
   STANDARD = 2
   WIDE = 3
   NONE = 4
-  MODEL = 5  # bird's-eye scene drawn from model + radar outputs (comma 4); onroad it acts as None
+  MODEL = 5  # bird's-eye scene drawn from model + radar outputs; onroad it acts as None
 
 
 CAMERA_LABELS = ("Auto", "Driver", "Standard", "Wide", "None", "Model")
