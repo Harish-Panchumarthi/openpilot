@@ -104,6 +104,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TeslaSpeedSync", {PERSISTENT, BOOL, "0"}},
     {"CarControlAssignments", {PERSISTENT | DONT_LOG, JSON}},
     {"ForceStopDistanceOffset", {PERSISTENT, INT, "0"}},
+    {"EnhancedStopSmoothFinish", {PERSISTENT, BOOL, "0"}},
     {"LeadApproachBuffer", {PERSISTENT, BOOL, "0"}},
     {"FasterLeadTakeoff", {PERSISTENT, BOOL, "0"}},
     {"CoastDownhills", {PERSISTENT, BOOL, "0"}},

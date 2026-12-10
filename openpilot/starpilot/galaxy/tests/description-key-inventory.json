@@ -37,6 +37,7 @@
   "FasterLeadTakeoff",
   "ForceAutoTuneOff",
   "ForceStopDistanceOffset",
+  "EnhancedStopSmoothFinish",
   "ForceStops",
   "GentleCurveSlowdown",
   "FordHighSpeedDampening_ang",

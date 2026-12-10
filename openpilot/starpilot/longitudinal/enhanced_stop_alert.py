@@ -66,3 +66,29 @@ class HoldAlertState:
       return bool(not self.released and cs.standstill and not cs.brakePressed)
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       return False
+
+
+LATE_EVENT_TYPE = 'lateStopAhead'
+LATE_MAX_AGE_NS = 250_000_000  # a few 20 Hz plan periods
+
+
+def late_stop_alert_active(sm, cp, *, enabled: bool, brake_pressed: bool, now_ns: int) -> bool:
+  """Fresh plan says a light stop was committed late; display only, never changes control.
+
+  The planner keeps lateStopAlert true for a few seconds after a late light commitment and
+  clears it on override, standstill or when the stop is dropped. A driver already braking
+  has acted, so the prompt is withheld.
+  """
+  if not enabled or brake_pressed or not cp.openpilotLongitudinalControl or cp.passive or cp.dashcamOnly or cp.notCar:
+    return False
+  try:
+    name = 'starpilotLongitudinalPlan'
+    if not sm.seen[name] or not sm.valid[name] or not sm.alive[name]:
+      return False
+    stamp = int(sm.logMonoTime[name])
+    if not 0 < stamp <= now_ns or now_ns - stamp > LATE_MAX_AGE_NS:
+      return False
+    plan = sm[name]
+    return bool(plan.version == 1 and plan.lateStopAlert is True)
+  except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+    return False

@@ -69,6 +69,7 @@ DESCRIPTIONS = {
   'ReverseCruise': 'Swaps the Toyota short-press and held-press cruise-speed increments.',
   'ForceStops': 'Improves stopping behavior at traffic lights and enables automatic stopping at detected stop signs. Press the accelerator to continue.',
   'ForceStopDistanceOffset': 'Moves the planned stopping point. Positive values stop farther forward; negative values stop earlier.',
+  'EnhancedStopSmoothFinish': 'Brakes a little earlier so the last few meters of an Enhanced Stop are gentler. The stopping point does not change.',
   'LeadApproachBuffer': 'Gradually adds following distance when approaching a slower or braking lead vehicle.',
   'RedneckCruise': 'Adjusts conventional factory cruise with Resume and Set after the next startup.',
   'LowSpeedCruiseOnSet': ('Uses the vehicle’s minimum engagement speed as the floor when pressing SET with StarPilot cruise. ' +

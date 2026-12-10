@@ -12,7 +12,9 @@ from openpilot.starpilot.conditional_mode.stop import (
 )
 from openpilot.starpilot.lead_tracking import LeadDetector
 from openpilot.starpilot.longitudinal.enhanced_stop_hold import selected as always_hold_selected
-from openpilot.starpilot.longitudinal.enhanced_stop import EnhancedStop, StopFrame, StopPlan, vehicle_tune
+from openpilot.starpilot.longitudinal.enhanced_stop import (
+  SMOOTH_FINISH_TAPER_M, EnhancedStop, StopFrame, StopPlan, late_light, vehicle_tune,
+)
 from openpilot.starpilot.longitudinal.missed_stop import MissedStopMonitor, StopContext, default_log_path
 from openpilot.starpilot.model_geometry import road_curvature, standstill_clear_horizon, standstill_release_speed
 from openpilot.starpilot.saved_source import read_saved
@@ -23,6 +25,8 @@ from openpilot.starpilot.speed_limits.vision.stop_observation import CONTROL_STO
 
 KEY = 'ForceStops'
 OFFSET_KEY = 'ForceStopDistanceOffset'
+# Opt-in gentler last few metres of the stop approach (default off).
+SMOOTH_FINISH_KEY = 'EnhancedStopSmoothFinish'
 SOURCE_AGE_NS = 150_000_000
 
 
@@ -86,6 +90,7 @@ class EnhancedStopRuntime:
     self.always_hold = False
     self.takeoff_preferences_valid = False
     self.offset = 0
+    self.smooth_finish = False
     self.options = CEMOptions()
     self.clock_offset = None
     self.missed = MissedStopMonitor(path=default_log_path())
@@ -126,6 +131,12 @@ class EnhancedStopRuntime:
       self.enabled = False
       self.takeoff_preferences_valid = False
       self.reset()
+    try:
+      # Independent of the master switch: an unreadable or invalid value only keeps the default ceiling.
+      raw, readable = read_saved(self.params, SMOOTH_FINISH_KEY, 16)
+      self.smooth_finish = bool(readable and raw == b'1')
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+      self.smooth_finish = False
 
   def sample(self, sm, cp, *, now_ns: int, now_boot_ns: int, drive_id: int,
              follow_seconds: float | None, traffic_mode: bool | None, takeoff_enabled: bool = False) -> StopPlan:
@@ -248,6 +259,8 @@ class EnhancedStopRuntime:
       kona_handoff = distance_enabled and kona_eligible(cp)
       tune = replace(vehicle_tune(str(cp.carFingerprint)), distance_control=distance_enabled and not kona_handoff,
                      distance_handoff=kona_handoff)
+      if self.smooth_finish:
+        tune = replace(tune, final_taper_m=SMOOTH_FINISH_TAPER_M)
       offset_ft = self.offset
       model_stop = frame.light or (self.policy.forcing and self.policy.from_light)
       if (offset_ft == 0 and cp.carFingerprint == GM.CHEVROLET_BOLT_ACC_2022_2023 and is_bolt_euv_longitudinal(cp) and
@@ -272,7 +285,8 @@ class EnhancedStopRuntime:
         stop_distance_m=float(policy.distance), commit_timer_s=float(policy.timer),
         overridden=now_ns < policy.override_until_ns, lead_present=bool(lead.present),
         lead_distance_m=float(lead.dRel), lead_masked=bool(policy.lead_masked), stop_before_lead=bool(stop_before_lead),
-        curve=bool(policy.curve_or_turn), blinker=bool(car.leftBlinker or car.rightBlinker)))
+        curve=bool(policy.curve_or_turn), blinker=bool(car.leftBlinker or car.rightBlinker),
+        late_light=bool(policy.forcing and policy.from_light and not policy.sign_confirmed and late_light(float(car.vEgo), float(policy.distance)))))
       if takeoff_enabled:
         self.plan = replace(self.plan, takeoff_light_observed=takeoff_observed, takeoff_light=takeoff_light)
       return self.plan

@@ -1179,6 +1179,9 @@ class FeatureSettingsOwner:
       offset_row = self._number_row("ForceStopDistanceOffset", "Stop Distance Adjustment", allowed and force_enabled == "1")
       rows.append(replace(offset_row, default_reset_available=allowed and parked and offset_row.step > 0,
                           reason="Positive values stop farther forward; negative values stop earlier"))
+      rows.append(self._bool_row("EnhancedStopSmoothFinish", "Smoother Final Stop", allowed and force_enabled == "1",
+                                 reason="Brakes a little earlier so the last few meters of a stop are gentler. The stopping point does not change.",
+                                 level=SettingLevel.ADVANCED))
       approach_row = self._bool_row(LEAD_APPROACH_KEY, "Approaching lead buffer",
                                     self.authority("preferences"),
                                     reason="Gradually adds following distance when approaching a slower or braking lead")
@@ -1539,7 +1542,8 @@ class FeatureSettingsOwner:
       group = "long"
     elif key in BOOL_DEFAULTS or key in FLOAT_SPECS or key in (*SOURCE_PRIORITY_KEYS, *ADVANCE_KEYS, 'SLCConfirmation', PEDAL_OVERRIDE_KEY):
       source_key = key
-      long_key = (key in ("CustomPersonalities", "ForceStops", "ForceStopDistanceOffset", DOWNHILL_KEY, SURPLUS_KEY, *DRIVE_MODE_KEYS) or
+      long_key = (key in ("CustomPersonalities", "ForceStops", "ForceStopDistanceOffset", "EnhancedStopSmoothFinish",
+                          DOWNHILL_KEY, SURPLUS_KEY, *DRIVE_MODE_KEYS) or
                   "Personality" in key or key.endswith(("Follow", "FollowHigh")) or "Jerk" in key)
       if key in ("ShowSpeedLimits", "AlwaysAllowUploads", *SOURCE_PRIORITY_KEYS) or (key == "ForceStops" and request.value == "Off"):
         group = "preferences"
