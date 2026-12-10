@@ -38,7 +38,8 @@ class DesireHelper:
             (self.lane_change_state == LaneChangeState.preLaneChange or
              (self.lane_change_state == LaneChangeState.off and not self.prev_one_blinker)))
 
-  def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, engaged=False, navigation_turn=False, route_turn=False):
+  def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, engaged=False, navigation_turn=False, route_turn=False,
+             lane_available=True):
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     if not carstate.leftBlinker and not carstate.rightBlinker:
@@ -98,7 +99,10 @@ class DesireHelper:
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
           self.pre_lane_change_timer = 0.0
-        elif (torque_applied or auto_ready) and not blindspot_detected and not (self.policy.one_per_signal and self.lane_change_performed):
+        # No lane, no lane change: a driver nudge does not override this, since signaling toward a
+        # shoulder or a turn-off would otherwise steer the car out of the road.
+        elif ((torque_applied and lane_available) or auto_ready) and not blindspot_detected and \
+            not (self.policy.one_per_signal and self.lane_change_performed):
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
           self.pre_lane_change_timer = 0.0

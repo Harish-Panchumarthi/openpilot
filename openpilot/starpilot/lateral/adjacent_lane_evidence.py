@@ -6,6 +6,12 @@ from statistics import median
 
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
+# Below this the model is not really seeing the outer line; its position is a guess.
+FAINT_LINE_PROB = 0.2
+FAINT_LINE_EDGE_MARGIN_M = 1.0  # road the edge must leave beyond a faint outer line
+# Narrowest lane any lane change (automatic or driver-nudged) may start into.
+MIN_LANE_CHANGE_WIDTH_M = 2.5
+
 
 def _points(line):
   xs, ys = list(line.x), list(line.y)
@@ -50,7 +56,11 @@ def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bo
     if not all(math.isfinite(value) for value in lane_distances + edge_distances):
       return False
     width = median(lane_distances)
-    if median(edge_distances) < width:
+    edge_width = median(edge_distances)
+    if edge_width < width:
+      width = 0.0
+    # A barely-seen outer line next to the road edge is usually a shoulder, not a lane.
+    elif model.laneLineProbs[outer] < FAINT_LINE_PROB and edge_width < width + FAINT_LINE_EDGE_MARGIN_M:
       width = 0.0
     return width >= minimum_width_m
   except (AttributeError, IndexError, TypeError, ValueError, OverflowError):

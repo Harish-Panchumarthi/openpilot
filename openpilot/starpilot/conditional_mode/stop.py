@@ -26,6 +26,11 @@ MPH_TO_MPS = 0.44704
 MPS_TO_MPH = 1.0 / MPH_TO_MPS
 FROZEN_RAW_STOP_DISTANCE_M = 50.0  # CRUISING_SPEED * PLANNER_TIME.
 STOP_MODEL_RELEASE_MARGIN_M = 4.0  # Existing model-stop off margin.
+# The model braking for a stop short of the lead means the lead already crossed the line
+# (through on yellow, or turned off). That lead must not mask the light.
+STOP_BEFORE_LEAD_MIN_SPEED_MPS = 5.0
+STOP_BEFORE_LEAD_MIN_BRAKE_MPS2 = 0.5
+STOP_BEFORE_LEAD_MARGIN_M = 3.0
 
 
 @dataclass(frozen=True)
@@ -63,6 +68,7 @@ class StopFrame:
   standstill_path_extent_m: float | None = None
   longitudinal_stop_active: bool = False
   longitudinal_launch_active: bool = False
+  model_desired_accel: float | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,7 @@ class StopObservation:
   standstill_hold: bool | None
   standstill_reason: str | None
   model_stopping: bool | None
+  stop_before_lead: bool = False
 
 
 def _finite(value: object, low: float, high: float) -> float | None:
@@ -346,11 +353,17 @@ class StopLightDetector:
     else:
       trackable_approach = False
       handoff_speed = False
+    accel = _finite(frame.model_desired_accel, -20.0, 20.0) if frame.model_desired_accel is not None else None
+    stop_before_lead = bool(
+      model_stopping and relevant and distance is not None and accel is not None and
+      speed > STOP_BEFORE_LEAD_MIN_SPEED_MPS and accel <= -STOP_BEFORE_LEAD_MIN_BRAKE_MPS2 and
+      horizon + STOP_BEFORE_LEAD_MARGIN_M < distance
+    )
     if (self.light_detected or self.model_detected or now < self.approach_hold_until_s) and trackable_approach:
       self.approach_hold_until_s = now + 1.0
     approach_latched = now < self.approach_hold_until_s and trackable_approach
     handoff = relevant and not lead.tracked and ((self.light_detected and handoff_speed) or approach_latched)
-    if handoff:
+    if handoff or stop_before_lead:
       lead_cleared = True
     else:
       self.lead_clear_filter.update(not relevant)
@@ -361,8 +374,8 @@ class StopLightDetector:
     strong = horizon < max(threshold_m - 10.0, 0.0)
     if filtered and (model_stopped or strong):
       self.light_hold_until_s = now + 4.0
-    hold_context = not relevant or trackable_approach
+    hold_context = not relevant or trackable_approach or stop_before_lead
     self._commit(frame, horizon, model_stopping, filtered or handoff or approach_latched, dt)
     self.light_detected = bool(self.committed or active or (hold_context and now < self.light_hold_until_s))
     hold, reason = self._standstill(frame, model_stopped)
-    return StopObservation(self.light_detected, hold, reason, model_stopping)
+    return StopObservation(self.light_detected, hold, reason, model_stopping, stop_before_lead)

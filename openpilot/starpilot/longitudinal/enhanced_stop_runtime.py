@@ -49,6 +49,24 @@ def dashboard_stop_sign(sm, *, now_ns: int, drive_id: int) -> bool:
     return False
 
 
+# Stop prediction horizon (s) Enhanced Stop's own light detector uses when the Conditional
+# Experimental stop-light trigger is off or its time is 0 (CRUISING_SPEED * PLANNER_TIME - 2 s).
+ENHANCED_STOP_DETECTION_S = 8.0
+
+
+def light_detection_time(options, enhanced_stop_enabled: bool, takeoff_enabled: bool) -> float:
+  """Model stop time for Enhanced Stop's light detector.
+
+  The CEM stop-light setting only decides whether a light switches the driving mode.
+  Enhanced Stop needs the detector either way, so with that setting off (or at 0 s) it
+  falls back to ENHANCED_STOP_DETECTION_S instead of going blind to lights.
+  """
+  model_time = float(options.model_stop_s) if options.stop_lights or takeoff_enabled else 0.0
+  if model_time <= 0.0 and enhanced_stop_enabled:
+    return ENHANCED_STOP_DETECTION_S
+  return model_time
+
+
 class EnhancedStopRuntime:
   def __init__(self, params):
     self.params = params
@@ -142,6 +160,7 @@ class EnhancedStopRuntime:
       perception_available = horizon is not None and curvature is not None and raw_curve is not None
       tracked = None
       light_context = False
+      stop_before_lead = False
       if perception_available:
         tracked = self.lead.step(lead, model, speed_mps=float(car.vEgo), t_follow_s=follow_seconds,
                                  standstill=bool(car.standstill), observed_mono_s=stamp / 1e9, now_mono_s=now_ns / 1e9,
@@ -154,14 +173,16 @@ class EnhancedStopRuntime:
         observation = self.light.step(LightFrame(
           observed_mono_s=min(int(sm.logMonoTime[name]) for name in services) / 1e9,
           now_mono_s=now_ns / 1e9, speed_mps=float(car.vEgo), model_horizon_m=horizon,
-          model_stop_time_s=self.options.model_stop_s if self.options.stop_lights or takeoff_enabled else 0.0,
+          model_stop_time_s=light_detection_time(self.options, self.enabled, takeoff_enabled),
           traffic_mode=False, stop_sign_confirmed=False, forcing_stop=self.policy.forcing,
           lead=stop_lead, standstill=bool(car.standstill), left_blinker=bool(car.leftBlinker),
           right_blinker=bool(car.rightBlinker), steering_angle_deg=float(car.steeringAngleDeg),
           driving_in_curve=raw_curve[1], car_fingerprint=str(cp.carFingerprint), dashboard_stop_sign=False,
           pedal_override=bool(car.gasPressed), model_tick_mono_s=stamp / 1e9,
-          model_should_stop=bool(model.action.shouldStop)))
+          model_should_stop=bool(model.action.shouldStop),
+          model_desired_accel=float(model.action.desiredAcceleration)))
         perception_available = observation.light_detected is not None
+        stop_before_lead = bool(observation.stop_before_lead)
         light_context = observation.light_detected is True or (observation.standstill_hold is True and
                                                              observation.standstill_reason == 'light')
       else:
@@ -209,6 +230,7 @@ class EnhancedStopRuntime:
                         acceleration_mps2=float(car.aEgo), actuator_delay_s=float(cp.longitudinalActuatorDelay),
                         radar_track_id=int(lead.radarTrackId) if lead.present and lead.radar and lead.radarTrackId >= 0 else None,
                         vision_source_ns=int(vision_sign) if vision_fresh else 0,
+                        stop_before_lead=stop_before_lead,
                         acceleration_ns=int(sm.logMonoTime['carState']), sample_ns=now_ns,
                         moving_preview=bool(perception_available and not model.action.shouldStop and
                                             len(model.velocity.x) == len(model.position.x) and
