@@ -1,0 +1,32 @@
+# Focused regression suite for the stable-port / enh/* work.
+# Read by .github/workflows/port-suite.yaml (see docs/PORT_CI.md).
+# One repository-relative pytest path (or node ID) per line. Blank lines and
+# lines starting with '#' are ignored. Append new tests here; the workflow
+# fails if a listed path does not exist.
+
+# UI model scene
+openpilot/selfdrive/ui/tests/test_model_scene_geometry.py
+openpilot/selfdrive/ui/mici/tests/test_model_scene_view.py
+
+# Longitudinal stops
+openpilot/starpilot/longitudinal/tests/test_missed_stop.py
+openpilot/starpilot/longitudinal/tests/test_replay_stops.py
+openpilot/starpilot/longitudinal/tests/test_lead_beyond_stop.py
+openpilot/starpilot/longitudinal/tests/test_force_stop.py
+openpilot/starpilot/conditional_mode/tests/test_stop.py
+
+# Lateral / lane changes
+openpilot/starpilot/lateral/tests/test_lane_change_hysteresis.py
+openpilot/starpilot/lateral/tests/test_lane_change_no_lane.py
+openpilot/starpilot/lateral/tests/test_auto_lane_change.py
+
+# Hyundai
+openpilot/starpilot/car/hyundai/tests/test_driver_prompts.py
+opendbc_repo/opendbc/car/hyundai/tests/test_can_dashboard_limit.py
+
+# StarPilot UI / Galaxy / navigation
+openpilot/starpilot/ui/tests/test_covered_camera.py
+openpilot/starpilot/ui/tests/test_appearance_settings.py
+openpilot/starpilot/ui/tests/test_single_cem_camera_policy.py
+openpilot/starpilot/galaxy/tests/test_onroad_layout.py
+openpilot/starpilot/navigation/tests/test_intent.py

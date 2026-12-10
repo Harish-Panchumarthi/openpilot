@@ -1,0 +1,122 @@
+name: port suite
+
+# Focused checks for the stable-port and enh/* branches. The test list lives in
+# openpilot/starpilot/tests/port_suite.txt; see docs/PORT_CI.md.
+
+on:
+  push:
+    branches:
+      - stable-port
+      - 'enh/**'
+  workflow_dispatch:
+
+concurrency:
+  group: port-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: 1
+  PYTHONPATH: ${{ github.workspace }}
+  PORT_SUITE: openpilot/starpilot/tests/port_suite.txt
+
+jobs:
+  port_suite:
+    name: port suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Read the port suite list
+      id: suite
+      run: |
+        set -euo pipefail
+        missing=0
+        files=()
+        while IFS= read -r line; do
+          line="${line%%#*}"
+          line="$(echo "$line" | xargs)"
+          [ -z "$line" ] && continue
+          path="${line%%::*}"
+          if [ ! -e "$path" ]; then
+            echo "::error file=$PORT_SUITE::listed test does not exist: $path"
+            missing=1
+          fi
+          files+=("$line")
+        done < "$PORT_SUITE"
+        [ "$missing" -eq 0 ]
+        [ "${#files[@]}" -gt 0 ]
+        printf '%s\n' "${files[@]}" > "$RUNNER_TEMP/port-suite-files.txt"
+        echo "Port suite (${#files[@]} entries):"
+        cat "$RUNNER_TEMP/port-suite-files.txt"
+
+    # Same environment bootstrap as tests.yaml: uv venv in .venv, system
+    # packages (capnproto, scons, ...) and .venv/bin added to GITHUB_PATH.
+    - run: ./tools/op.sh setup
+      id: setup
+
+    - name: Ruff on the port suite files
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      run: |
+        mapfile -t files < <(sed 's/::.*//' "$RUNNER_TEMP/port-suite-files.txt" | sort -u)
+        ruff check --output-format=github "${files[@]}"
+
+    - name: Compile the cereal capnp schema
+      id: schema
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      run: |
+        set -euo pipefail
+        # C++ codegen through capnpc (log, deprecated, custom and car schemas).
+        scons -j"$(nproc)" openpilot/cereal/gen/cpp/custom.capnp.h openpilot/cereal/gen/cpp/log.capnp.h
+        # Runtime schema load through pycapnp, exactly as openpilot.cereal does.
+        .venv/bin/python -c "from openpilot.cereal import custom, log; print('custom.capnp and log.capnp load OK')"
+
+    - name: Restore the latest native build cache
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: /tmp/scons_cache
+        key: scons-host-x64-${{ github.sha }}
+        restore-keys: scons-host-x64-
+
+    # A full host build (the same one tests.yaml's build_host job runs) so the
+    # real Params extension, msgq, opendbc and the longitudinal MPC are present.
+    - name: Build openpilot
+      id: build
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      run: scons -j"$(nproc)"
+
+    - name: Provide Mesa software graphics and headless raylib for UI tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        sudo apt-get update && sudo apt-get install -y libegl1 libgles-dev libgl1-mesa-dri
+        printf '%s\n' 'comma-deps-raylib==6.0.0.1.post106 --hash=sha256:22a267761192f9303d13bffe765b9e9bde27986293a10653960aa07a8c65c0ff' > "$RUNNER_TEMP/starpilot-ci-raylib.txt"
+        uv pip install --python .venv/bin/python --target "$RUNNER_TEMP/starpilot-ci-raylib" --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/starpilot-ci-raylib.txt"
+
+    - name: Run the port suite
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 20
+      env:
+        RAYLIB_BACKEND: headless
+        STARPILOT_AUTO_GL_TEST: "1"
+        STARPILOT_TEST_SOFTWARE_EGL: "1"
+        LIBGL_ALWAYS_SOFTWARE: "1"
+        PYTHONPATH: ${{ runner.temp }}/starpilot-ci-raylib:${{ github.workspace }}
+      run: |
+        mkdir -p ci-results/port-suite
+        mapfile -t files < "$RUNNER_TEMP/port-suite-files.txt"
+        .venv/bin/python -m pytest -v -rA --import-mode=importlib \
+          --junitxml=ci-results/port-suite/junit.xml \
+          "${files[@]}" 2>&1 | tee ci-results/port-suite/pytest.log
+        exit "${PIPESTATUS[0]}"
+
+    - name: Save port suite results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: port-suite-results
+        path: ci-results/port-suite/
+        if-no-files-found: warn
