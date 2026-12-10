@@ -46,7 +46,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.starpilot.lateral.adjacent_lane_evidence import MIN_LANE_CHANGE_WIDTH_M, adjacent_lane_available
+from openpilot.starpilot.lateral.adjacent_lane_evidence import MIN_LANE_CHANGE_WIDTH_M, LaneAvailabilityDebouncer, adjacent_lane_available
 from openpilot.starpilot.lateral.lane_change_preferences import LiveLaneChangePolicy
 from openpilot.starpilot.lateral.auto_lane_change import (
   ClockEpochGuard, auto_evidence, auto_trigger_engaged, paired_clocks_ns, session_policy, steering_capable,
@@ -572,6 +572,7 @@ def main(demo=False):
   lane_clock_guard = ClockEpochGuard(initial_mono_ns, initial_boot_ns, initial_skew_ns)
   DH = DesireHelper(runtime_lane_policy)
   navigation_turn = TurnIntent(params, CP)
+  lane_availability = LaneAvailabilityDebouncer()
   lane_status_session = uuid.uuid4().hex
   lane_status_sequence = 0
   loop_timing = ModelLoopTiming(cloudlog.event)
@@ -775,13 +776,13 @@ def main(demo=False):
                                                   navigation_turn.automatic_turn_enabled),
         clock_skew_ns=clock_skew_ns, lane_change_state=DH.lane_change_state)
       engaged = bool(sm['carControl'].latActive)
-      manual_lane_available = direction != 0 and adjacent_lane_available(
-        modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M))
+      manual_lane_available = lane_availability.update(direction != 0 and adjacent_lane_available(
+        modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M)), direction)
       DH.update(car_state, lane_change_available and sm['carControl'].latActive, lane_change_prob,
                 auto_evidence=auto_ready, engaged=auto_trigger_engaged(sm, runtime_lane_policy,
                   openpilot_longitudinal=bool(CP.openpilotLongitudinalControl), now_mono_ns=mono_now_ns),
                 navigation_turn=signal_turn, route_turn=matching_turn_signal(sm, mono_now_ns, supported=navigation_turn.automatic_turn_enabled),
-                lane_available=manual_lane_available)
+                lane_available=manual_lane_available, lane_pending=lane_availability.pending)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
 

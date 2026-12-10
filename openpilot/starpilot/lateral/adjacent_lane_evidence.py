@@ -11,6 +11,8 @@ FAINT_LINE_PROB = 0.2
 FAINT_LINE_EDGE_MARGIN_M = 1.0  # road the edge must leave beyond a faint outer line
 # Narrowest lane any lane change (automatic or driver-nudged) may start into.
 MIN_LANE_CHANGE_WIDTH_M = 2.5
+# Consecutive model frames (~0.3 s at 20 Hz) a lane must be seen before it counts as available.
+LANE_AVAILABLE_CONFIRM_FRAMES = 6
 
 
 def _points(line):
@@ -65,3 +67,46 @@ def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bo
     return width >= minimum_width_m
   except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
     return False
+
+
+class LaneAvailabilityDebouncer:
+  """Slow to report a lane, quick to withdraw it.
+
+  Faded lines make the raw signal flicker frame to frame. A lane becomes available only after
+  `confirm_frames` consecutive raw sightings for the same signal direction; any miss, direction
+  change or blinker-off withdraws it at once.
+
+  `pending` is true only while a fresh signal's first sightings are all positive but not yet
+  confirmed, so the driver is not shown "No Lane" for the confirmation window on a clear lane.
+  """
+
+  def __init__(self, confirm_frames: int = LANE_AVAILABLE_CONFIRM_FRAMES):
+    self.confirm_frames = max(1, int(confirm_frames))
+    self.reset()
+
+  def reset(self, direction: int = 0) -> None:
+    self.direction = direction
+    self.count = 0
+    self.missed = False
+
+  @property
+  def available(self) -> bool:
+    return self.direction != 0 and self.count >= self.confirm_frames
+
+  @property
+  def pending(self) -> bool:
+    return self.direction != 0 and not self.missed and not self.available
+
+  def update(self, raw_available: bool, direction: int) -> bool:
+    if direction not in (-1, 1):
+      direction = 0
+    if direction != self.direction:
+      self.reset(direction)
+    if self.direction == 0:
+      return False
+    if bool(raw_available):
+      self.count = min(self.count + 1, self.confirm_frames)
+    else:
+      self.count = 0
+      self.missed = True
+    return self.available

@@ -39,7 +39,7 @@ class DesireHelper:
              (self.lane_change_state == LaneChangeState.off and not self.prev_one_blinker)))
 
   def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, engaged=False, navigation_turn=False, route_turn=False,
-             lane_available=True):
+             lane_available=True, lane_pending=False):
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     if not carstate.leftBlinker and not carstate.rightBlinker:
@@ -94,7 +94,8 @@ class DesireHelper:
         elif self.policy.auto_lane_change and engaged:
           self.auto_status = "waitingForDelay" if auto_evidence and not self.auto_signal_blocked else "laneUnavailable"
         # Tell the driver why a nudge is ignored instead of the usual "steer to confirm" prompt.
-        if not blindspot_detected and not lane_available and not auto_ready:
+        # While a new signal's lane is still being confirmed, keep quiet rather than flash "No Lane".
+        if not blindspot_detected and not lane_available and not lane_pending and not auto_ready:
           self.auto_status = "noLane"
 
         if not one_blinker or below_lane_change_speed:
