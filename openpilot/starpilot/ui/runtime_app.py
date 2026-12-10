@@ -193,7 +193,7 @@ class StarShellSession(TeslaSpeedActions):
         else:
           camera_owner.render_camera_model_layer(rect, camera_view=state.appearance.camera_view,
                                                  reverse_driver=state.reverse_driver_camera, markers=path_markers(state),
-                                                 road_style=road_style)
+                                                 road_style=road_style, model_scene=state.appearance.model_scene)
       self.view = ShellView(self.fonts, Path(__file__).parents[2] / "selfdrive/assets",
                             camera_layer=camera_layer,
                             pip_layer=self._render_pip)

@@ -1,7 +1,7 @@
 """Saved "Model" camera choice: acts as None onroad, plus the scene flag."""
 import pytest
 
-from openpilot.selfdrive.ui.mici.onroad.model_scene_messages import IdleSubMaster
+from openpilot.selfdrive.ui.onroad.model_scene_messages import IdleSubMaster
 from openpilot.starpilot.ui import appearance_preferences
 from openpilot.starpilot.ui.appearance_preferences import CAMERA_LABELS, CameraViewChoice, onroad_appearance, read_camera_view
 from openpilot.starpilot.ui.camera_selection import selected_camera_stream

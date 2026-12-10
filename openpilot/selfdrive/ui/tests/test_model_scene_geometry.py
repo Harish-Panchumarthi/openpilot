@@ -1,6 +1,7 @@
 import math
 
-from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
+from openpilot.selfdrive.ui.onroad.model_scene_geometry import (
+  COMPACT_SCENE_HEIGHT,
   EGO_FRACTION,
   MAX_SCENE_DISTANCE,
   PATH_GREY,
@@ -26,6 +27,7 @@ from openpilot.selfdrive.ui.mici.onroad.model_scene_geometry import (
   nearest_tracks,
   octagon_points,
   path_palette,
+  pixel_scale,
   quad_triangles,
   raylib_triangle,
   road_edge_alpha,
@@ -297,3 +299,17 @@ class TestStopCue:
     assert near_base == PROJ.project3(SIGN_MIN_X, 4.0, 0.0)  # clamped in front of the car
     _, _, far_s = roadside_post(PROJ, 110.0, 4.0, 3.0, min_px_per_m=50.0)
     assert far_s == 50.0  # floored so distant signs stay readable
+
+
+def test_pixel_scale_keeps_compact_sizes_and_grows_with_taller_screens():
+  # comma 4 (and anything shorter) draws exactly as tuned.
+  assert pixel_scale(COMPACT_SCENE_HEIGHT) == 1.0
+  assert pixel_scale(200.0) == 1.0
+  assert pixel_scale(0.0) == 1.0
+  assert pixel_scale(-5.0) == 1.0
+  # comma 3/3X: the 1080 px screen keeps the compact proportions.
+  assert pixel_scale(1080.0) == 4.5
+  assert round(14 * pixel_scale(1080.0)) == 63
+  assert pixel_scale(2 * COMPACT_SCENE_HEIGHT) == 2.0
+  for bad in (math.nan, math.inf, -math.inf):
+    assert pixel_scale(bad) == 1.0

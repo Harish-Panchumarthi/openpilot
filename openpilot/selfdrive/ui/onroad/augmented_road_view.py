@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
+from openpilot.selfdrive.ui.onroad.model_scene_renderer import ModelSceneRenderer
 from openpilot.starpilot.ui.path_markers import PathMarkerInput
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import gui_app
@@ -34,6 +35,9 @@ INF_POINT = np.array([1000.0, 0.0, 0.0])
 
 
 class AugmentedRoadView(CameraView):
+  # Created on first use of the Model view. A class default because the StarPort projection camera skips this __init__.
+  _model_scene_renderer: ModelSceneRenderer | None = None
+
   def __init__(self, stream_type: VisionStreamType = VisionStreamType.VISION_STREAM_NARROW_ROAD):
     super().__init__("camerad", stream_type)
     self._set_placeholder_color(BORDER_COLORS[UIStatus.DISENGAGED])
@@ -53,7 +57,8 @@ class AugmentedRoadView(CameraView):
 
   def render_camera_model_layer(self, rect: rl.Rectangle, *, camera_view: int = CAMERA_VIEW_AUTO,
                                 reverse_driver: bool = False, road_style: dict | None = None,
-                                markers: PathMarkerInput | None = None, poll_camera: bool = True) -> None:
+                                markers: PathMarkerInput | None = None, poll_camera: bool = True,
+                                model_scene: bool = False) -> None:
     """Draw the existing calibrated camera/model without stock HUD or alert."""
     if not ui_state.started and ui_state.replay_clock is None:
       return
@@ -61,7 +66,13 @@ class AugmentedRoadView(CameraView):
       self._ensure_connection()
     target = self._switch_stream_if_needed(ui_state.sm, camera_view, reverse_driver)
     if target is None:
-      rl.draw_rectangle_rec(rect, rl.BLACK)
+      if model_scene:
+        # Model view: a bird's-eye scene from model + radar outputs replaces the black fill.
+        if self._model_scene_renderer is None:
+          self._model_scene_renderer = ModelSceneRenderer()
+        gui_app.measure_frame_phase("model", self._model_scene_renderer.render, rect)
+      else:
+        rl.draw_rectangle_rec(rect, rl.BLACK)
       return
     driver_transition = DRIVER_CAM in (self.stream_type, target, self._target_stream_type)
     if poll_camera and self._switching and driver_transition:
