@@ -420,3 +420,81 @@ def stop_banner_text(red_light: bool, stop_sign: bool) -> str:
   if stop_sign:
     return "Stopping for stop sign"
   return "Stopping"
+
+
+# ---- Enhanced Stop cue ----------------------------------------------------------
+
+# Mirrors STOP_KIND_* in starpilot/longitudinal/enhanced_stop.py (published as
+# starpilotLongitudinalPlan.stopKind); kept here so the UI does not import the planner.
+STOP_KIND_NONE, STOP_KIND_LIGHT, STOP_KIND_SIGN, STOP_KIND_OTHER = range(4)
+ROADSIDE_OFFSET_M = 4.2      # sign beside the path when no right road edge is known
+ROADSIDE_EDGE_GAP_M = 1.2    # sign this far outside the right road edge
+ROADSIDE_MIN_OFFSET_M = 2.6  # never inside our own lane
+SIGN_MIN_X = 3.0             # keep the icon in front of the ego car
+
+
+@dataclass(frozen=True)
+class StopCue:
+  kind: int                # STOP_KIND_LIGHT / SIGN / OTHER
+  distance: float | None   # where to draw the stop bar (m ahead), None when unknown or off the scene
+  banner: str
+
+  @property
+  def red_light(self) -> bool:
+    return self.kind == STOP_KIND_LIGHT
+
+  @property
+  def stop_sign(self) -> bool:
+    return self.kind == STOP_KIND_SIGN
+
+
+def stop_cue(stop_kind: int, stop_distance_m: float, forcing: bool, model_stop_x: float | None,
+             max_distance: float = MAX_SCENE_DISTANCE) -> StopCue | None:
+  """What the scene should show for Enhanced Stop, from starpilotLongitudinalPlan display fields.
+
+  stop_kind != NONE shows a cue (a light approach included, before any forcing). A planner
+  that predates stopKind still forces stops, so forcing alone shows a generic "Stopping"
+  cue; an unknown non-zero kind is generic too. The bar sits at stopDistanceM when the
+  planner gives one, else at the model's planned stop point.
+  """
+  try:
+    kind = int(stop_kind)
+  except (TypeError, ValueError):
+    kind = STOP_KIND_NONE
+  if kind not in (STOP_KIND_LIGHT, STOP_KIND_SIGN, STOP_KIND_OTHER):
+    kind = STOP_KIND_OTHER if kind != STOP_KIND_NONE or forcing else STOP_KIND_NONE
+  if kind == STOP_KIND_NONE:
+    return None
+
+  try:
+    planned = float(stop_distance_m)
+  except (TypeError, ValueError):
+    planned = 0.0
+  if math.isfinite(planned) and planned > 0.0:
+    distance: float | None = planned
+  elif model_stop_x is not None and math.isfinite(model_stop_x) and model_stop_x > 0.0:
+    distance = float(model_stop_x)
+  else:
+    distance = None
+  if distance is not None and distance > max_distance:
+    distance = None
+  return StopCue(kind, distance, stop_banner_text(kind == STOP_KIND_LIGHT, kind == STOP_KIND_SIGN))
+
+
+def roadside_lateral(path_y: float, right_edge_y: float | None) -> float:
+  """Lateral position (m, right positive) for a roadside sign: just outside the right road edge."""
+  if right_edge_y is not None and math.isfinite(right_edge_y):
+    y = right_edge_y + ROADSIDE_EDGE_GAP_M
+  else:
+    y = path_y + ROADSIDE_OFFSET_M
+  return max(y, path_y + ROADSIDE_MIN_OFFSET_M)
+
+
+def roadside_post(proj: SceneProjection, d: float, y: float, height: float,
+                  min_px_per_m: float = 6.0) -> tuple[Point, Point, float]:
+  """(pole base, pole top, pixels per metre) for a post standing d ahead at lateral y.
+
+  The scale is floored so a distant sign stays readable instead of shrinking to a dot.
+  """
+  x = max(d, SIGN_MIN_X)
+  return proj.project3(x, y, 0.0), proj.project3(x, y, height), max(proj.scale_at(x), min_px_per_m)
