@@ -26,7 +26,7 @@ from opendbc.car.hyundai.gv70_camera_lead import GV70CameraLead, eligible as gv7
 from opendbc.car.hyundai.ioniq6_bsm import CORNER_MAX_AGE_NS, Ioniq6BlindspotSources
 from opendbc.car.hyundai.ray_pedal import ray_pedal_enabled
 from opendbc.car.hyundai.ccnc_ev_stock import ev6_hda2_profile
-from opendbc.car.hyundai.values import is_blended, HyundaiFlags, HyundaiSafetyFlags, CAR, DBC, Buttons, CarControllerParams, niro_hda2_alpha_disables_bsm
+from opendbc.car.hyundai.values import CLASSIC_DASHBOARD_CARS, is_blended, HyundaiFlags, HyundaiSafetyFlags, CAR, DBC, Buttons, CarControllerParams, niro_hda2_alpha_disables_bsm
 from opendbc.car.interfaces import CarStateBase
 from opendbc.can.dbc import DBC as CANDBC
 from opendbc.car.dashboard_speed_limit import Tracker as LimitTracker, hyundai_can_sign, hyundai_canfd_sign, parser_expiry
@@ -52,7 +52,7 @@ def decode_pas11_levels(pas11) -> tuple[int, ...]:
   return tuple(levels)
 
 
-CAN_LIMIT_CARS = frozenset({CAR.HYUNDAI_SANTA_FE_2022, CAR.HYUNDAI_SANTA_FE_HEV_2022, CAR.HYUNDAI_SANTA_FE_PHEV_2022})
+CAN_LIMIT_CARS = CLASSIC_DASHBOARD_CARS
 
 ButtonType = structs.CarState.ButtonEvent.Type
 

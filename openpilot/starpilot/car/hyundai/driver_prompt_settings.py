@@ -14,6 +14,12 @@ def eligible(cp):
   return cp.brand == 'hyundai' and not cp.notCar and not int(cp.flags) & HyundaiFlags.CANFD
 
 
+def parking_supported(cp) -> bool:
+  """Factory parking sensor zones are decoded only where the PAS11 layout is verified."""
+  from opendbc.car.hyundai.values import CLASSIC_DASHBOARD_CARS
+  return str(cp.carFingerprint) in CLASSIC_DASHBOARD_CARS
+
+
 def capability(owner):
   cp = owner.vehicle_params()
   selection = read_selection(owner.params)
@@ -22,6 +28,8 @@ def capability(owner):
 
 def apply(owner, request):
   if request.key not in KEYS or not request.confirmation or request.value not in ('Off', 'On') or request.dependencies:
+    return False
+  if request.key == PARKING_KEY and not parking_supported(owner.vehicle_params()):
     return False
 
   def authorized():
@@ -57,5 +65,6 @@ def rows(owner, configurable):
   brake = owner._bool_row(BRAKE_TO_STOP_KEY, "Brake to Stop Warning", allowed,
                           "On factory cruise, warns when to brake for a red light with no car stopped ahead. "
                           "Factory cruise cannot be slowed to a stop by StarPilot.")
+  shown = (passing, parking, brake) if parking_supported(owner.vehicle_params()) else (passing, brake)
   return tuple(replace(row, available=row.available and owner._readable(row.key), capability=identity)
-               for row in (passing, parking, brake))
+               for row in shown)

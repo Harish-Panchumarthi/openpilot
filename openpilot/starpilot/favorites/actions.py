@@ -30,12 +30,16 @@ FEATURE_KEYS = {
 # Slots saved with a retired visibility key stay assigned and read as unavailable.
 APPEARANCE_KEYS = ("DriverCamera", "StockConfidenceBallWidget", "HideLeadMarker", "LeadInfo", "SignalMetrics", "BlindSpotMetrics",
                    "CameraView")
+MAX_ENUM_CHOICES = 5
+# Camera View cycles Auto/Driver/Standard/Wide/None/Model.
+MAX_ENUM_CHOICES_BY_KEY = {"CameraView": 6}
 
 
 def _row_action(row, apply, section):
   request = row_change(row)
   allowed = (row.available and not row.repair_value and row.value in row.choices and
-             2 <= len(row.choices) <= 5 and request is not None and not request.confirmation)
+             2 <= len(row.choices) <= MAX_ENUM_CHOICES_BY_KEY.get(row.key, MAX_ENUM_CHOICES) and
+             request is not None and not request.confirmation)
   token = hashlib.sha256(repr(row).encode()).hexdigest()
   return FavoriteAction(row.key, row.label, "toggle" if row.choices == ("Off", "On") else "enum", row.value,
                         allowed, "" if allowed else row.reason or "Available while parked with the required feature enabled",

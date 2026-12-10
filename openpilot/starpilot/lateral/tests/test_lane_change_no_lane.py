@@ -18,20 +18,33 @@ def car(**changes):
   return state
 
 
-def nudge_right(lane_available):
+def nudge_right(lane_available, **car_changes):
   helper = DesireHelper(LaneChangePolicy())
   helper.update(car(), True, 1.)
   for _ in range(5):
-    helper.update(car(rightBlinker=True, steeringPressed=True, steeringTorque=-1.), True, 1., lane_available=lane_available)
-  return helper.lane_change_state
+    helper.update(car(rightBlinker=True, steeringPressed=True, steeringTorque=-1., **car_changes), True, 1.,
+                  lane_available=lane_available)
+  return helper
 
 
 class NoLaneTests(unittest.TestCase):
   def test_nudge_starts_a_lane_change_into_a_real_lane(self):
-    self.assertEqual(nudge_right(True), log.LaneChangeState.laneChangeStarting)
+    self.assertEqual(nudge_right(True).lane_change_state, log.LaneChangeState.laneChangeStarting)
 
   def test_nudge_does_not_override_a_missing_lane(self):
-    self.assertEqual(nudge_right(False), log.LaneChangeState.preLaneChange)
+    self.assertEqual(nudge_right(False).lane_change_state, log.LaneChangeState.preLaneChange)
+
+  def test_missing_lane_is_reported_to_the_driver(self):
+    self.assertEqual(nudge_right(False).auto_status, "noLane")
+    self.assertEqual(nudge_right(True).auto_status, "manualRequired")
+    # A car in the blind spot is the more urgent message.
+    self.assertEqual(nudge_right(False, rightBlindspot=True).auto_status, "blindspotBlocked")
+
+  def test_no_lane_wording(self):
+    from openpilot.starpilot.lateral import lane_change_status_wire as wire
+    status = wire.LaneChangeStatus("s", 1, 7, 100, 1_000, 2_000, wire.Phase.NO_LANE, wire.Direction.RIGHT, False, False)
+    frame = SimpleNamespace(frameId=7, timestampEof=100, meta=SimpleNamespace(laneChangeDirection="right"))
+    self.assertEqual(wire.alert_wording(status, frame, 1_050, 1_050), ("No Lane Detected", "Lane change blocked"))
 
   def test_faint_outer_line_beside_the_road_edge_is_a_shoulder(self):
     frame = model()

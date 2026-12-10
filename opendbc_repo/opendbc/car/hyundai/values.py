@@ -1185,6 +1185,12 @@ FW_QUERY_CONFIG = FwQueryConfig(
 
 DBC = CAR.create_dbc_map()
 
+# Classic-CAN cars with verified cluster speed limit (LKAS12/Navi_HU) and factory parking
+# sensor (PAS11) layouts. Other platforms differ (e.g. Stinger 2022 LKAS12), and a wrong layout
+# must never reach a parser that canValid depends on.
+CLASSIC_DASHBOARD_CARS = frozenset({CAR.HYUNDAI_SANTA_FE_2022, CAR.HYUNDAI_SANTA_FE_HEV_2022,
+                                    CAR.HYUNDAI_SANTA_FE_PHEV_2022})
+
 
 def is_blended(CP) -> bool:
   """Exact mixed classic-PT/CANFD steering identity; no spare UInt32 flag."""

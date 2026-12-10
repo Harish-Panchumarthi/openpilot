@@ -48,6 +48,7 @@ PROMPT_DURATION = 4.0  # s an advisory stays on screen
 PARKING_ZONE_NAMES = ("Front Left", "Front Center", "Front Right", "Rear Left", "Rear Center", "Rear Right")
 PARKING_CLOSE_LEVEL = 3
 PARKING_ALERT_MAX_SPEED = 3.0  # m/s
+PARKING_MESSAGE_MAX_AGE_NS = 1_000_000_000  # an old starpilotCarState never keeps the alert up
 
 # Brake to stop: the comfortable deceleration and reaction time the prompt leaves the driver.
 BRAKE_TO_STOP_DECEL = 1.5  # m/s^2
@@ -261,7 +262,8 @@ class DriverPrompts:
           alerts.append(_alert("Vehicle Passed", "Right Lane Clear - Signal Right to Move Back", AlertSize.mid,
                                AudibleAlert.prompt, PROMPT_DURATION, f"{RETURN_RIGHT_EVENT}/warning", RETURN_RIGHT_EVENT))
 
-      if self.parking_enabled and sm.seen['starpilotCarState']:
+      parking_age_ns = now_ns - int(sm.logMonoTime['starpilotCarState'])
+      if self.parking_enabled and sm.seen['starpilotCarState'] and 0 <= parking_age_ns <= PARKING_MESSAGE_MAX_AGE_NS:
         state = sm['starpilotCarState']
         levels = list(state.parkingSensorLevels)
         reverse = CS.gearShifter == car.CarState.GearShifter.reverse
