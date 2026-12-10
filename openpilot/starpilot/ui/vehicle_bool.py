@@ -5,7 +5,7 @@ from openpilot.starpilot.car.volkswagen.preferences import MUTE_CLUSTER_TAKEOVER
 VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "AlphaLongitudinalEnabled", "SubaruAvhStartup", "SubaruStopStartOff", "SubaruSNG",
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
-                              "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts",
+                              "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
 
 
@@ -69,6 +69,8 @@ def confirmation_question(request):
             "Tesla's set speed to match it.")
   if request.key == "PassingAssist":
     return f"{verb} Passing Assist? It only suggests passes and returns; you confirm each one with the turn signal."
+  if request.key == "BrakeToStopAlerts":
+    return f"{verb} the Brake to Stop warning for red lights while using factory cruise?"
   if request.key == "ParkingSensorAlerts":
     return f"{verb} on-screen alerts from the factory parking sensors?"
   raise ValueError("Unsupported vehicle preference")

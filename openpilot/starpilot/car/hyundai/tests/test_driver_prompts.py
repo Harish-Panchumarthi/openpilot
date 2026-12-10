@@ -3,7 +3,8 @@ import unittest
 from openpilot.common.constants import CV
 from openpilot.starpilot.car.hyundai.driver_prompts import (
   PASSING_COOLDOWN, PASSING_SUSTAIN_TIME, RETURN_CLEAR_TIME, RETURN_FALLBACK_TIME, RETURN_MIN_DELAY,
-  PassingAssist, ReturnRightAssist, parking_close_zones, parking_obstacle_active,
+  PassingAssist, ReturnRightAssist, brake_to_stop_distance, brake_to_stop_needed, parking_close_zones,
+  parking_obstacle_active,
 )
 
 DT = 0.05
@@ -90,6 +91,23 @@ class ParkingTests(unittest.TestCase):
     self.assertFalse(parking_obstacle_active(True, levels, 8.0, False))
     self.assertTrue(parking_obstacle_active(True, levels, 8.0, True))
     self.assertFalse(parking_obstacle_active(False, levels, 1.0, True))
+
+
+class BrakeToStopTests(unittest.TestCase):
+  def test_prompts_inside_the_comfortable_stopping_distance(self):
+    v = 20 * CV.MPH_TO_MS
+    need = brake_to_stop_distance(v)
+    self.assertTrue(brake_to_stop_needed(True, v, need - 1.))
+    self.assertFalse(brake_to_stop_needed(True, v, need + 5.))
+
+  def test_no_light_or_stopped(self):
+    self.assertFalse(brake_to_stop_needed(False, 9., 10.))
+    self.assertFalse(brake_to_stop_needed(True, 0.5, 1.))
+    self.assertFalse(brake_to_stop_needed(True, 9., None))
+
+  def test_lead_stopped_before_the_line_lets_stock_scc_stop(self):
+    self.assertFalse(brake_to_stop_needed(True, 9., 20., lead_distance=15.))
+    self.assertTrue(brake_to_stop_needed(True, 9., 20., lead_distance=60.))
 
 
 if __name__ == '__main__':
