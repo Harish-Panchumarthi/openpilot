@@ -65,7 +65,7 @@ def rows(owner, configurable):
   parking = owner._bool_row(PARKING_KEY, "Parking Sensor Alerts", allowed,
                             "Shows which factory parking sensor zone is close while reversing or creeping.")
   brake = owner._bool_row(BRAKE_TO_STOP_KEY, "Brake to Stop Warning", allowed,
-                          "On factory cruise, warns when to brake for a red light with no car stopped ahead. "
+                          "On factory cruise, warns when to brake for a stop the driving model expects (red light or stop sign) with no car stopped ahead. "
                           "Factory cruise cannot be slowed to a stop by StarPilot.")
   curve = owner._bool_row(SHARP_CURVE_KEY, "Sharp Curve Warning", allowed,
                           "On factory cruise, warns to slow down when the road ahead curves more sharply than "
