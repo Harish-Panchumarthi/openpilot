@@ -1400,15 +1400,15 @@ class SelfdriveD:
     if not recovery.monitor.visible(now_ns):
       clear_event_types.add(RADAR_RECOVERY_EVENT)
     if self.CP.brand == 'hyundai':
-      # Advisory prompts only (passing, return-to-right, factory parking sensors); never control.
-      # Suggestions expire on their own duration; the parking alert clears as soon as its zone does.
-      from openpilot.starpilot.car.hyundai.driver_prompts import BRAKE_TO_STOP_EVENT, DriverPrompts, PARKING_EVENT
+      # Advisory prompts only (passing, return-to-right, parking sensors, factory-cruise warnings); never control.
+      # Suggestions expire on their own duration; held alerts clear as soon as their condition does.
+      from openpilot.starpilot.car.hyundai.driver_prompts import DriverPrompts, HELD_EVENT_TYPES
       if not hasattr(self, 'driver_prompts'):
         self.driver_prompts = DriverPrompts(self.params)
       prompts = self.driver_prompts.update(self.sm, CS, engaged=self.enabled, now_ns=now_ns, cp=self.CP)
       alerts.extend(prompts)
       shown = {alert.event_type for alert in prompts}
-      clear_event_types.update(event for event in (PARKING_EVENT, BRAKE_TO_STOP_EVENT) if event not in shown)
+      clear_event_types.update(event for event in HELD_EVENT_TYPES if event not in shown)
     # A cold/unarmed fault classification is not a pause of expected steering.
     # Qualified availability retention already carries both fields even while
     # ordinary cruise is disabled; this only selects its presentation.
