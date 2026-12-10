@@ -71,7 +71,7 @@ def confirmation_question(request):
   if request.key == "PassingAssist":
     return f"{verb} Passing Assist? It only suggests passes and returns; you confirm each one with the turn signal."
   if request.key == "BrakeToStopAlerts":
-    return f"{verb} the Brake to Stop warning for red lights while using factory cruise?"
+    return f"{verb} the Brake to Stop warning for red lights and stop signs while using factory cruise?"
   if request.key == "SharpCurveAlerts":
     return f"{verb} the Sharp Curve warning while using factory cruise? It only tells you to slow down."
   if request.key == "TrafficStoppedAlerts":

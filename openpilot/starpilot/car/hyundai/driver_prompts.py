@@ -449,7 +449,7 @@ class DriverPrompts:
       # One factory-cruise warning at a time, by priority.
       shown = stock_cruise_warning(brake_to_stop, traffic_stopped, sharp_curve)
       if shown == BRAKE_TO_STOP_EVENT:
-        alerts.append(_alert("Red Light Ahead", "Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
+        alerts.append(_alert("Stop Ahead", "Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
                              f"{BRAKE_TO_STOP_EVENT}/warning", BRAKE_TO_STOP_EVENT))
       elif shown == TRAFFIC_STOPPED_EVENT:
         alerts.append(_alert("Traffic Stopped Ahead", "Be Ready to Brake", AlertSize.mid, AudibleAlert.prompt, .2,
