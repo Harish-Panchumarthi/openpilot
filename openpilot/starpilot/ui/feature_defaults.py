@@ -32,6 +32,7 @@ BOOL_DEFAULTS = {
   "StockStopSignAlerts": False,
   "ManualStopAlerts": True,
   "RearSeatBeltAlerts": False,
+  "VoiceAlerts": False,
   "UnverifiedDashboardSpeedLimit": False,
   "ReverseCruise": False, "ToyotaAutoHold": False, "SNGHack": False, "JeepBrakeHold": False, "VoltSNG": False, "GMAutoHold": False, "VoltOnePedalMode": False,
   "RemapCancelToDistance": False, "LongPitch": True, "DisableOpenpilotLongitudinal": False,

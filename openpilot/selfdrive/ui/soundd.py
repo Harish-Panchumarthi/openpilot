@@ -17,6 +17,7 @@ from openpilot.starpilot.aol.wire import INTENT_SERVICE
 from openpilot.starpilot.audio.alert_volume import ACC_ENGAGE_VOLUME, AOL_ENGAGE_VOLUME, AUTO, VOLUMES, effective_volume, read_volume
 from openpilot.starpilot.audio.axis_alerts import AxisAlerts
 from openpilot.starpilot.audio.sound_pack import PACK_ROOT, SoundPackLoader, migrate_removed_selection
+from openpilot.starpilot.audio import voice_alerts
 
 SAMPLE_RATE = 48000
 SAMPLE_BUFFER = 4096 # (approx 100ms)
@@ -57,6 +58,15 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   AudibleAlert.warningImmediate: ("dm_critical.wav", None, MAX_VOLUME),
   CRITICAL_MAX: ("dm_critical_max.wav", None, MAX_VOLUME),
 }
+
+# Opt-in spoken clips (VoiceAlerts): internal sound keys, never AudibleAlerts. A clip replaces only the
+# waveform; play count and volume still follow the alert's own AudibleAlert.
+VOICE_BASE = -10
+VOICE_SOUNDS = {filename: VOICE_BASE - i for i, filename in enumerate(voice_alerts.CLIPS)}
+for _filename, _key in VOICE_SOUNDS.items():
+  sound_list[_key] = (_filename, None, MAX_VOLUME)
+# Only advisory alert sounds may be spoken; driver monitoring, take-control and engagement sounds never are.
+VOICE_ALERTS = frozenset((AudibleAlert.prompt, AudibleAlert.promptRepeat, AudibleAlert.warningSoft))
 
 ALERT_VOLUME_KEYS = {
   AudibleAlert.engage: ACC_ENGAGE_VOLUME,
@@ -112,6 +122,7 @@ class Soundd:
     self.stream_report_at = None
     self.native_audio = None
     self.mute_read_at = 0.0
+    self.voice_enabled = False
     self.axis_alerts = AxisAlerts()
     self._cp_checked = False
     self._refresh_car_fingerprint()
@@ -191,6 +202,7 @@ class Soundd:
     saved["DisengageVolume"] = read_volume(self.volume_params, "DisengageVolume")
     self.saved_volumes = {key: volume.value for key, volume in saved.items()}
     self.explicit_chime_volumes = frozenset(key for key in (AOL_ENGAGE_VOLUME, ACC_ENGAGE_VOLUME) if saved[key].raw is not None)
+    self.voice_enabled = voice_alerts.enabled(self.volume_params)
 
   def refresh_comma_speaker_mute(self, now: float, alert_tap) -> None:
     """Check StarPort speaker-mute state from the service loop, never the audio callback."""
@@ -254,6 +266,18 @@ class Soundd:
       self.current_sound = new_alert
       self.current_sound_frame = 0
 
+  def select_voice(self, alert_type) -> None:
+    """Speak a voiced advisory alert instead of its chime (VoiceAlerts); otherwise keep the chime."""
+    if self.current_alert not in VOICE_ALERTS or self.pending_stop:
+      return
+    key = VOICE_SOUNDS.get(voice_alerts.clip_for(alert_type)) if getattr(self, "voice_enabled", False) else None
+    if key is None or key not in self.loaded_sounds:
+      key = self.current_alert
+    # Critical escalation owns its own waveform.
+    if self.current_sound != key and self.current_sound != CRITICAL_MAX:
+      self.current_sound = key
+      self.current_sound_frame = 0
+
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
@@ -263,6 +287,7 @@ class Soundd:
         self.update_alert(new_alert, chime_volume=self.axis_alerts.chime_volume)
       else:
         self.update_alert(new_alert)
+      self.select_voice(getattr(sm['selfdriveState'], 'alertType', ''))
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediate)
       self.selfdrive_timeout_alert = True
