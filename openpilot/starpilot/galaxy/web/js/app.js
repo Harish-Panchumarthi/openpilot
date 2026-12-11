@@ -53,7 +53,7 @@ function page(loader) {
   return defineAsyncComponent({
     loader, delay: 150, timeout: 10000,
     loadingComponent: { components: { GxState }, template: '<GxState loading>Opening page…</GxState>' },
-    errorComponent: { components: { GxState }, template: '<GxState tone="danger">This page could not open.<template #actions><button class="gx-btn" @click="reload">Reload page</button></template></GxState>',
+    errorComponent: { components: { GxState }, template: '<GxState tone="danger">This page could not open.<template #actions><button type="button" class="gx-btn" @click="reload">Reload page</button></template></GxState>',
       methods: { reload() { location.reload() } } },
     onError(_error, retry, fail, attempts) { if (attempts < 2) setTimeout(retry, 500); else fail() },
   })
@@ -251,7 +251,7 @@ createApp({
           <GxNotice v-if="authState.error" tone="danger">{{ authState.error }}</GxNotice>
 
         </section>
-        <GxNotice v-else-if="state.pageError" tone="danger">{{ state.pageError }} <template #actions><button class="gx-btn" @click="reloadPage">Reload page</button></template></GxNotice>
+        <GxNotice v-else-if="state.pageError" tone="danger">{{ state.pageError }} <template #actions><button type="button" class="gx-btn" @click="reloadPage">Reload page</button></template></GxNotice>
         <Home v-else-if="route.path === '/'" :mode="state.monitorMode" :unauthorized="sessionExpired" :go="go" />
         <LocalRecordingsPage v-else-if="isActive('/recordings') && authState.localAccess" :mode="state.monitorMode" :unauthorized="sessionExpired" :route-path="route.path" :go="go" />
         <div v-else-if="isActive('/recordings')" class="gx-stack">

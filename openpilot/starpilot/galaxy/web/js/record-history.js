@@ -84,8 +84,8 @@ export const LocalRecordingsPage = {
         <GxNotice v-if="exports?.job?.owned" tone="info">
           <span>{{ exports.running ? 'Exporting replay' : exports.job.state === 'ready' ? 'Replay export ready' : 'Replay export ' + exports.job.state }} · {{ exports.job.segment == null ? 'Saved route' : 'Segment ' + exports.job.segment }}<template v-if="exports.running"> · {{ Math.round(exports.job.progress * 100) }}%</template></span>
           <template #actions><a v-if="exports.job.state === 'ready'" class="gx-btn gx-btn--tonal" :href="exports.downloadUrl" :download="exports.job.filename">Download replay {{ exports.job.segment == null ? 'route' : 'segment' }} (.mp4)</a>
-          <button v-if="exports.running" class="gx-btn gx-btn--tonal" :disabled="exports.busy" @click="exports.cancel()">Cancel export</button>
-          <button class="gx-btn gx-btn--tonal" @click="openRoute({routeId: exports.job.routeId}, 'replay')">Open route</button>
+          <button type="button" v-if="exports.running" class="gx-btn gx-btn--tonal" :disabled="exports.busy" @click="exports.cancel()">Cancel export</button>
+          <button type="button" class="gx-btn gx-btn--tonal" @click="openRoute({routeId: exports.job.routeId}, 'replay')">Open route</button>
           </template>
         </GxNotice>
         <section class="gx-card gx-recordings__library">
@@ -94,7 +94,7 @@ export const LocalRecordingsPage = {
             <GalaxySelect class="gx-field" aria-label="Sort routes" :value="sortOrder" @change="sortOrder=$event.target.value">
               <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="longest">Longest duration</option><option value="shortest">Shortest duration</option>
             </GalaxySelect>
-            <div class="gx-recordings__tabs gx-tabs" aria-label="Filter routes"><button class="gx-btn gx-btn--tonal" :aria-pressed="!preservedOnly" @click="preservedOnly=false">All</button><button class="gx-btn gx-btn--tonal" :aria-pressed="preservedOnly" @click="preservedOnly=true">Preserved · {{ stats.preserved }}</button></div>
+            <div class="gx-recordings__tabs gx-tabs" aria-label="Filter routes"><button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="!preservedOnly" @click="preservedOnly=false">All</button><button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="preservedOnly" @click="preservedOnly=true">Preserved · {{ stats.preserved }}</button></div>
           </div>
         </section>
         <GxState v-if="status === 'loading'" loading>Finding local drives…</GxState><GxNotice tone="danger" v-if="status === 'unavailable'">{{ error }}</GxNotice>
@@ -105,13 +105,13 @@ export const LocalRecordingsPage = {
           <section class="gx-card gx-recordings__list">
             <p v-if="!routeCards.length" class="gx-recordings__empty">{{ data.routes.length ? 'No drives match your filters.' : 'No saved drives found on this device.' }}</p>
             <article v-for="route in routeCards" :key="route.routeId" class="gx-recordings__row" :class="{'gx-recordings__row--preserved': route.preserved}">
-              <button class="gx-recordings__drive" :data-route-id="route.routeId" :aria-label="'Open route ' + (route.displayName || route.date.label)" @click="openRoute(route)">
+              <button type="button" class="gx-recordings__drive" :data-route-id="route.routeId" :aria-label="'Open route ' + (route.displayName || route.date.label)" @click="openRoute(route)">
                 <span class="gx-recordings__name"><span class="gx-row__label"><span translate="no">{{ route.displayName !== route.routeId ? route.displayName : route.date.label }}</span></span><span v-if="route.preserved" class="gx-chip">Preserved</span></span>
                 <span class="gx-row__desc"><template v-if="route.displayName !== route.routeId">{{ route.date.label }} · </template>~{{ formatDuration(route.segmentCount) }}</span>
               </button>
               <span class="gx-note">{{ route.segmentCount }} {{ route.segmentCount === 1 ? "segment" : "segments" }}</span>
-              <div class="gx-route-workspace__shortcuts"><button class="gx-btn gx-btn--tonal" :disabled="!route.segments.some(segment => hasVideo(segment.files))" @click="openRoute(route, 'footage')"><i class="bi bi-camera-video" aria-hidden="true"></i>Footage</button>
-              <button class="gx-btn gx-btn--tonal" :disabled="!route.segments.some(replayableSegment)" @click="openRoute(route, 'replay')"><i class="bi bi-play-circle" aria-hidden="true"></i>Replay with UI</button></div>
+              <div class="gx-route-workspace__shortcuts"><button type="button" class="gx-btn gx-btn--tonal" :disabled="!route.segments.some(segment => hasVideo(segment.files))" @click="openRoute(route, 'footage')"><i class="bi bi-camera-video" aria-hidden="true"></i>Footage</button>
+              <button type="button" class="gx-btn gx-btn--tonal" :disabled="!route.segments.some(replayableSegment)" @click="openRoute(route, 'replay')"><i class="bi bi-play-circle" aria-hidden="true"></i>Replay with UI</button></div>
               <RecordingActions :recording="route" compact :unauthorized="unauthorized" @changed="refresh" />
             </article>
           </section>

@@ -253,7 +253,7 @@ export const BluetoothPage = {
               <GxNotice v-else-if="!status.parked" tone="warn">Park to pair devices or change Bluetooth connections.</GxNotice>
               <div class="gx-row gx-row--borderless"><div class="gx-row__info"><span class="gx-row__label">{{ status.powered ? 'Bluetooth on' : 'Bluetooth off' }}</span><span class="gx-row__desc">Connected devices · {{ saved.filter(device => device.connected).length }}</span></div>
                 <label class="gx-switch"><input type="checkbox" role="switch" aria-label="Bluetooth power" :checked="status.powered" :disabled="!status.parked || !status.available" @change="$event.target.checked=status.powered; reportSave(() => action('power', {enabled: !status.powered}))"><span class="gx-switch__track"></span><span class="gx-switch__thumb"></span></label></div>
-              <button v-if="!addingDevice" class="gx-btn" :disabled="!status.powered || !status.available || !status.parked" @click="openAdd">Add a device</button>
+              <button type="button" v-if="!addingDevice" class="gx-btn" :disabled="!status.powered || !status.available || !status.parked" @click="openAdd">Add a device</button>
             </div></section>
           <div ref="phonePairing" v-if="status.claim?.open || addingDevice && status.claim?.claimed" class="gx-card gx-driving__intro gx-bt-card" role="status"><h3>Pair phone</h3>
             <p v-if="status.claim.open && !status.claim.claimed">Open the StarPilot app and tap <strong>Pair with comma</strong>. No app? Tap <strong>{{ status.adapterName || 'this comma' }}</strong> in your phone’s Bluetooth settings.</p>
@@ -272,39 +272,39 @@ export const BluetoothPage = {
               status.pairing.prompt.kind === 'authorization' ? 'Allow this device to pair?' : 'Use this code on the device:' }}</p>
               <strong v-if="status.pairing.prompt.value">{{ status.pairing.prompt.value }}</strong>
               <input v-if="['pin', 'passkey'].includes(status.pairing.prompt.kind)" v-model="pairValue" class="gx-field" type="text" maxlength="16" autocomplete="off" placeholder="PIN or passkey" />
-              <div v-if="!status.pairing.prompt.displayOnly" class="gx-driving__actions gx-actions"><button class="gx-btn gx-btn--tonal" @click="respond(false)">Reject</button>
-                <button class="gx-btn" :disabled="!canAllowPair" @click="respond(true)">{{ status.pairing.prompt.kind === 'pin' ? 'Submit PIN' : status.pairing.prompt.kind === 'passkey' ? 'Submit Passkey' : 'Allow' }}</button></div></div>
-            <button v-if="status.pairing.state === 'pairing'" class="gx-btn gx-btn--tonal" @click="action('cancel_pair')">Cancel Pairing</button><button v-else class="gx-btn gx-btn--tonal" @click="dismissedPairing = pairingKey">Dismiss</button></div></section>
+              <div v-if="!status.pairing.prompt.displayOnly" class="gx-driving__actions gx-actions"><button type="button" class="gx-btn gx-btn--tonal" @click="respond(false)">Reject</button>
+                <button type="button" class="gx-btn" :disabled="!canAllowPair" @click="respond(true)">{{ status.pairing.prompt.kind === 'pin' ? 'Submit PIN' : status.pairing.prompt.kind === 'passkey' ? 'Submit Passkey' : 'Allow' }}</button></div></div>
+            <button type="button" v-if="status.pairing.state === 'pairing'" class="gx-btn gx-btn--tonal" @click="action('cancel_pair')">Cancel Pairing</button><button type="button" v-else class="gx-btn gx-btn--tonal" @click="dismissedPairing = pairingKey">Dismiss</button></div></section>
           <section class="gx-card"><div class="gx-section__header"><i class="bi bi-hdd-stack" aria-hidden="true"></i><span class="gx-section__title">Saved devices</span></div>
             <p v-if="!saved.length" class="gx-note gx-inset">No saved devices yet. Choose Add a device to pair one.</p>
             <div v-for="device in saved" :key="device.address" class="gx-row gx-bluetooth__device">
               <div class="gx-row__info"><span class="gx-row__label">{{ device.name || device.address }}</span>
                 <span class="gx-row__desc">{{ device.connected ? 'Connected' : 'Disconnected' }}</span></div>
               <div class="gx-actions">
-                <button class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked" @click="action(device.connected ? 'disconnect' : 'connect', {address:device.address})">{{ device.connected ? 'Disconnect' : 'Connect' }}</button>
-                <button class="gx-btn gx-btn--tonal" :disabled="!status.parked" @click="forgetting = { address: device.address, name: device.name, state: 'confirm' }">Forget</button>
+                <button type="button" class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked" @click="action(device.connected ? 'disconnect' : 'connect', {address:device.address})">{{ device.connected ? 'Disconnect' : 'Connect' }}</button>
+                <button type="button" class="gx-btn gx-btn--tonal" :disabled="!status.parked" @click="forgetting = { address: device.address, name: device.name, state: 'confirm' }">Forget</button>
               </div>
             </div></section>
           <section v-if="appLinks.length" class="gx-card"><div class="gx-section__header"><i class="bi bi-phone" aria-hidden="true"></i><span class="gx-section__title">App Pairings</span></div>
             <p class="gx-note gx-inset">Phones connected through the StarPilot app. These are not Bluetooth pairings.</p>
             <div v-for="device in appLinks" :key="device.address" class="gx-row"><div class="gx-row__info"><span class="gx-row__label">{{ device.name }}</span>
                 <span class="gx-row__desc">Connected through the app</span></div>
-              <div class="gx-actions"><button class="gx-btn gx-btn--tonal" @click="forgetting = { address: device.address, name: device.name, state: 'confirm' }">Forget</button></div></div></section>
+              <div class="gx-actions"><button type="button" class="gx-btn gx-btn--tonal" @click="forgetting = { address: device.address, name: device.name, state: 'confirm' }">Forget</button></div></div></section>
           <section ref="addDevice" v-if="addingDevice" class="gx-card" aria-label="Add a device">
             <div class="gx-section__header"><i class="bi bi-plus-circle" aria-hidden="true"></i><span class="gx-section__title">Add a device</span>
-              <button class="gx-btn gx-btn--tonal" @click="closeAdd">Done</button></div>
+              <button type="button" class="gx-btn gx-btn--tonal" @click="closeAdd">Done</button></div>
             <div class="gx-panel gx-stack">
               <div class="gx-row"><div class="gx-row__info"><span class="gx-row__label">Phone</span><span class="gx-row__desc">Connect the StarPilot app and phone audio.</span></div>
-                <button class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked || status.discovering || status.pairing?.state === 'pairing'" @click="action('accept_pair')">Pair phone</button></div>
+                <button type="button" class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked || status.discovering || status.pairing?.state === 'pairing'" @click="action('accept_pair')">Pair phone</button></div>
               <div class="gx-row"><div class="gx-row__info"><span class="gx-row__label">Detector, controller or audio device</span><span class="gx-row__desc">Put the device in pairing mode, then search.</span></div>
-                <button class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked || status.pairing?.state === 'pairing'" @click="action(status.discovering ? 'stop_scan' : 'scan')">{{ status.discovering ? 'Stop search' : 'Search' }}</button></div>
+                <button type="button" class="gx-btn gx-btn--tonal" :disabled="!status.powered || !status.parked || status.pairing?.state === 'pairing'" @click="action(status.discovering ? 'stop_scan' : 'scan')">{{ status.discovering ? 'Stop search' : 'Search' }}</button></div>
               <details><summary class="gx-link">Pairing a Uniden detector?</summary><p class="gx-note">Enable Bluetooth and open BT Pairing on the detector. Close other apps connected to it. After pairing, open the Uniden tab to select it.</p></details>
               <p class="gx-note">Android Auto pairing is found on the <a class="gx-link" href="#/starport">StarPort page</a>.</p>
             </div>
             <div v-if="status.discovering || nearby.length" class="gx-section__header"><span class="gx-section__title">Nearby devices</span></div>
             <p v-if="status.discovering && !nearby.length" class="gx-note gx-inset" role="status">Searching for devices…</p>
             <div v-for="device in nearby" :key="device.address" class="gx-row"><div class="gx-row__info"><span class="gx-row__label">{{ device.name || device.address }}</span><span class="gx-row__desc">{{ device.address }}</span></div>
-              <button class="gx-btn" :disabled="!status.powered || !status.parked || status.pairing?.state === 'pairing'" @click="action('pair', {address:device.address})">Pair</button></div>
+              <button type="button" class="gx-btn" :disabled="!status.powered || !status.parked || status.pairing?.state === 'pairing'" @click="action('pair', {address:device.address})">Pair</button></div>
           </section>
           <section class="gx-card">
             <div class="gx-row gx-row--borderless">
@@ -322,14 +322,14 @@ export const BluetoothPage = {
         <template v-if="forgetting.state === 'done'">
           <h3 id="gx-bt-forget-title">{{ forgetting.name }} forgotten</h3>
           <p id="gx-bt-forget-body">Also remove the comma from the device's Bluetooth list, or it may keep trying to reconnect or fail to pair again later.</p>
-          <div class="gx-settings__controls gx-actions"><button class="gx-btn" @click="closeForget">Done</button></div>
+          <div class="gx-settings__controls gx-actions"><button type="button" class="gx-btn" @click="closeForget">Done</button></div>
         </template>
         <template v-else>
           <h3 id="gx-bt-forget-title">Forget {{ forgetting.name }}?</h3>
           <p id="gx-bt-forget-body">The comma will remove it and stop connecting to it. To use it again, you'll need to pair it again.</p>
           <GxNotice v-if="forgetting.state === 'failed'" tone="danger">{{ error || 'The device could not be forgotten. Try again.' }}</GxNotice>
-          <div class="gx-settings__controls gx-actions"><button class="gx-btn gx-btn--tonal" :disabled="forgetting.state === 'working'" @click="closeForget">Cancel</button>
-            <button class="gx-btn gx-btn--danger" :disabled="forgetting.state === 'working'" @click="confirmForget">{{ forgetting.state === 'working' ? 'Forgetting…' : forgetting.state === 'failed' ? 'Try again' : 'Forget' }}</button></div>
+          <div class="gx-settings__controls gx-actions"><button type="button" class="gx-btn gx-btn--tonal" :disabled="forgetting.state === 'working'" @click="closeForget">Cancel</button>
+            <button type="button" class="gx-btn gx-btn--danger" :disabled="forgetting.state === 'working'" @click="confirmForget">{{ forgetting.state === 'working' ? 'Forgetting…' : forgetting.state === 'failed' ? 'Try again' : 'Forget' }}</button></div>
         </template>
       </GxDialog>
       <ConnectionLogs v-if="mode === 'local' && !unidenSettings" panel :on-unauthorized="unauthorized" @help="go('/logs/help/connection')" />

@@ -77,17 +77,17 @@ export const ToyotaToolsPage = {
       <template v-if="state.data.security"><h4>Toyota Security Keys</h4>
         <p>{{ state.data.activePresent ? 'A key is saved for the next start.' : 'No valid active key is saved.' }} Key values are never displayed.</p>
         <div v-for="key in state.data.keys" :key="key.name" class="gx-actions"><strong>{{ key.name }}{{ key.active ? ' · selected' : '' }}</strong>
-          <button class="gx-btn" :disabled="state.busy || !state.data.parked || !state.data.readable" @click="choose('use_key', key.name)">Use key</button>
-          <button class="gx-btn gx-btn--tonal" :disabled="state.busy || !state.data.parked || !state.data.readable" @click="choose('delete_key', key.name)">Delete saved copy</button></div>
+          <button type="button" class="gx-btn" :disabled="state.busy || !state.data.parked || !state.data.readable" @click="choose('use_key', key.name)">Use key</button>
+          <button type="button" class="gx-btn gx-btn--tonal" :disabled="state.busy || !state.data.parked || !state.data.readable" @click="choose('delete_key', key.name)">Delete saved copy</button></div>
         <label>Key name<input class="gx-field" v-model="state.name" maxlength="48" autocomplete="off"></label>
         <label>32-character hexadecimal key<input class="gx-field" type="password" v-model="state.value" maxlength="32" autocomplete="new-password" spellcheck="false"></label>
-        <button class="gx-btn" :disabled="state.busy || !state.data.parked || !state.data.readable || !/^[0-9a-fA-F]{32}$/.test(state.value) || !state.name"
+        <button type="button" class="gx-btn" :disabled="state.busy || !state.data.parked || !state.data.readable || !/^[0-9a-fA-F]{32}$/.test(state.value) || !state.name"
           @click="choose('save_key', state.name)">Save key</button>
       </template>
     </template>
     <GxDialog v-if="state.pending" labelledby="gx-toyota-confirm" @close="cancel()"><h3 id="gx-toyota-confirm">Save Toyota preference?</h3>
       <p>The change applies after the next start. Deleting a saved key copy does not clear the active key.</p>
-      <div class="gx-actions"><button class="gx-btn gx-btn--tonal" @click="cancel()">Cancel</button><button class="gx-btn" @click="confirm()">Confirm</button></div>
+      <div class="gx-actions"><button type="button" class="gx-btn gx-btn--tonal" @click="cancel()">Cancel</button><button type="button" class="gx-btn" @click="confirm()">Confirm</button></div>
     </GxDialog></div>
   </section>`,
 }

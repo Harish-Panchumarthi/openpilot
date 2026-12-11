@@ -197,7 +197,7 @@ export const RouteWorkspace = {
       <RecordingActions v-if="route" :recording="route" collapsed :unauthorized="unauthorized" @changed="managed" />
     </header>
     <GxState v-if="status === 'loading'" loading>Reading saved route…</GxState>
-    <GxNotice v-if="error" tone="danger">{{ error }}<template #actions v-if="status === 'unavailable'"><button class="gx-btn gx-btn--tonal" @click="load">Retry route</button></template></GxNotice>
+    <GxNotice v-if="error" tone="danger">{{ error }}<template #actions v-if="status === 'unavailable'"><button type="button" class="gx-btn gx-btn--tonal" @click="load">Retry route</button></template></GxNotice>
     <template v-if="status === 'ready' && route">
       <details class="gx-card gx-panel">
         <summary>Get help with this drive</summary>
@@ -208,8 +208,8 @@ export const RouteWorkspace = {
       <section class="gx-card gx-route-workspace__viewer" aria-label="Route viewer">
         <div class="gx-route-workspace__toolbar">
           <div class="gx-tabs gx-route-workspace__modes" aria-label="Viewing mode">
-            <button class="gx-btn gx-btn--tonal" :aria-pressed="viewMode === 'footage'" :disabled="changingMode || exports.busy" @click="changeMode('footage')"><i class="bi bi-camera-video" aria-hidden="true"></i>Footage</button>
-            <button class="gx-btn gx-btn--tonal" :aria-pressed="viewMode === 'replay'" :disabled="changingMode || exports.busy" @click="changeMode('replay')"><i class="bi bi-play-circle" aria-hidden="true"></i>Replay with UI</button>
+            <button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="viewMode === 'footage'" :disabled="changingMode || exports.busy" @click="changeMode('footage')"><i class="bi bi-camera-video" aria-hidden="true"></i>Footage</button>
+            <button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="viewMode === 'replay'" :disabled="changingMode || exports.busy" @click="changeMode('replay')"><i class="bi bi-play-circle" aria-hidden="true"></i>Replay with UI</button>
           </div>
           <GalaxySelect v-if="viewMode === 'footage' && cameras.length" class="gx-field gx-route-workspace__camera-select" aria-label="Camera source" :value="camera" @change="camera=$event.target.value"><option v-for="source in cameras" :key="source" :value="source">{{ cameraLabel(source) }}</option></GalaxySelect>
           <div v-if="segment" class="gx-route-workspace__segment"><GxIconButton label="Previous segment" icon="bi-skip-backward-fill" :disabled="segmentIndex <= 0 || replayBusy || changingMode || exports.busy" @click="chooseSegment(route.segments[segmentIndex - 1].number)" />
@@ -220,7 +220,7 @@ export const RouteWorkspace = {
           <GxState v-if="viewMode === 'footage' && !cameras.length" class="gx-route-workspace__empty">This route contains logs only. Download or inspect them below.</GxState>
           <CameraViewer v-else-if="viewMode === 'footage'" ref="footage" :segment="segment" :camera="camera" :unauthorized="unauthorized" @ended="nextFootage" />
           <ReplayViewer v-else-if="replayMounted && !exports.running" ref="replay" :client-id="exports.clientId" :route-id="routeId" :start-segment="segment.number" :unauthorized="unauthorized" @segment="chooseSegment" @busy="replayBusy=$event" />
-          <GxState v-else class="gx-route-workspace__empty">{{ exports.running ? 'Replay is rendering an export. You can watch camera footage while it finishes.' : !replayable ? 'This segment needs saved driving logs and road video for replay. Choose another segment.' : 'Replay is stopped.' }}<button v-if="!exports.running && replayable" class="gx-btn gx-btn--tonal" @click="replayMounted=true">Play replay</button></GxState>
+          <GxState v-else class="gx-route-workspace__empty">{{ exports.running ? 'Replay is rendering an export. You can watch camera footage while it finishes.' : !replayable ? 'This segment needs saved driving logs and road video for replay. Choose another segment.' : 'Replay is stopped.' }}<button type="button" v-if="!exports.running && replayable" class="gx-btn gx-btn--tonal" @click="replayMounted=true">Play replay</button></GxState>
           <div v-if="viewMode === 'replay' || cameras.length" class="gx-route-workspace__downloads">
             <div class="gx-route-workspace__download-row">
               <div class="gx-route-workspace__download-context"><strong>{{ viewMode === 'footage' ? 'Download footage' : 'Export replay' }}</strong><span class="gx-note">{{ viewMode === 'footage' ? cameraLabel(camera) + ' camera · MP4' : 'Camera + driving UI · MP4' }}</span></div>
@@ -229,13 +229,13 @@ export const RouteWorkspace = {
                 <a v-if="route.footageDownloads?.[camera]" class="gx-btn gx-btn--tonal" aria-label="Download saved route footage" :href="driveVideoUrl(routeId, camera)" :download="routeId + '-' + camera + '.mp4'"><i class="bi bi-download" aria-hidden="true"></i>Route MP4</a>
               </div>
               <div v-else-if="!exports.running" class="gx-actions gx-route-workspace__download-actions">
-                <button class="gx-btn gx-btn--tonal" :aria-label="'Export replay segment ' + segment.number" :disabled="!replayable || !route.inventoryComplete || exports.busy || changingMode" @click="startExport(segment.number)">Export segment</button>
-                <button class="gx-btn gx-btn--tonal" aria-label="Export replay route" :disabled="!route.playable || !route.inventoryComplete || exports.busy || changingMode" @click="startExport()">Export route</button>
+                <button type="button" class="gx-btn gx-btn--tonal" :aria-label="'Export replay segment ' + segment.number" :disabled="!replayable || !route.inventoryComplete || exports.busy || changingMode" @click="startExport(segment.number)">Export segment</button>
+                <button type="button" class="gx-btn gx-btn--tonal" aria-label="Export replay route" :disabled="!route.playable || !route.inventoryComplete || exports.busy || changingMode" @click="startExport()">Export route</button>
               </div>
             </div>
             <template v-if="viewMode === 'replay'">
               <div v-if="job" class="gx-route-workspace__job" role="status">
-                <template v-if="exports.running"><label for="replay-export-progress">{{ job.state === 'finalizing' ? 'Preparing MP4' : 'Rendering ' + (job.segment == null ? 'route' : 'segment ' + job.segment) }} · {{ Math.round(job.progress * 100) }}%</label><progress id="replay-export-progress" :value="job.progress" max="1"></progress><button class="gx-btn gx-btn--tonal" :disabled="exports.busy" @click="exports.cancel()">Cancel export</button></template>
+                <template v-if="exports.running"><label for="replay-export-progress">{{ job.state === 'finalizing' ? 'Preparing MP4' : 'Rendering ' + (job.segment == null ? 'route' : 'segment ' + job.segment) }} · {{ Math.round(job.progress * 100) }}%</label><progress id="replay-export-progress" :value="job.progress" max="1"></progress><button type="button" class="gx-btn gx-btn--tonal" :disabled="exports.busy" @click="exports.cancel()">Cancel export</button></template>
                 <template v-else-if="job.state === 'ready'"><a class="gx-btn" :href="exports.downloadUrl" :download="job.filename"><i class="bi bi-download" aria-hidden="true"></i>Download replay {{ job.segment == null ? 'route' : 'segment ' + job.segment }} (.mp4)</a><span class="gx-note">{{ formatBytes(job.bytes) }} · Available for 30 minutes, or until the next export.</span></template>
                 <span v-else>Replay export {{ job.state }}<template v-if="job.error">: {{ job.error.replaceAll('_', ' ') }}</template>. {{ job.state === 'failed' ? 'Try exporting an individual segment.' : '' }}</span>
               </div>
@@ -249,11 +249,11 @@ export const RouteWorkspace = {
         </template>
       </section>
       <section v-if="segment" class="gx-card gx-route-workspace__files" aria-label="Route files and details">
-        <header class="gx-route-workspace__file-head"><div class="gx-tabs" aria-label="Segment information"><button class="gx-btn gx-btn--tonal" :aria-pressed="infoMode === 'files'" @click="infoMode='files'; closeDetails()">Logs &amp; files</button><button class="gx-btn gx-btn--tonal" :aria-pressed="infoMode === 'details'" @click="infoMode='details'; openDetails(segment)">Details</button></div></header>
+        <header class="gx-route-workspace__file-head"><div class="gx-tabs" aria-label="Segment information"><button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="infoMode === 'files'" @click="infoMode='files'; closeDetails()">Logs &amp; files</button><button type="button" class="gx-btn gx-btn--tonal" :aria-pressed="infoMode === 'details'" @click="infoMode='details'; openDetails(segment)">Details</button></div></header>
         <template v-if="infoMode === 'files'">
           <div class="gx-route-workspace__file-group"><h3>Segment {{ segment.number }}</h3><div class="gx-actions"><a v-for="filename in segment.logFiles || []" :key="filename" class="gx-btn gx-btn--tonal" :href="logUrl(segment.segmentName, filename)" :download="segment.segmentName + '-' + filename"><i class="bi bi-download" aria-hidden="true"></i>{{ filename }}<span v-if="segment.logBytes?.[filename]"> · {{ formatBytes(segment.logBytes[filename]) }}</span></a><span v-if="!segment.logFiles?.length" class="gx-note">No logs saved for this segment.</span></div>
             <p class="gx-note">{{ availableFiles(segment.files).join(' · ') }}</p>
-            <details v-if="hasVideo(segment.files)" class="gx-route-workspace__help"><summary>Segment actions</summary><button class="gx-btn gx-btn--tonal gx-recordings__danger" :disabled="deleting !== null || exports.running" @click="confirmDeleteVideos(segment)">Delete segment videos</button></details>
+            <details v-if="hasVideo(segment.files)" class="gx-route-workspace__help"><summary>Segment actions</summary><button type="button" class="gx-btn gx-btn--tonal gx-recordings__danger" :disabled="deleting !== null || exports.running" @click="confirmDeleteVideos(segment)">Delete segment videos</button></details>
           </div>
           <div class="gx-route-workspace__file-group gx-route-workspace__route-files"><h3>Saved route</h3><div class="gx-actions"><a v-if="route.logArchiveAvailable" class="gx-btn gx-btn--tonal" :href="logArchiveUrl(routeId)" :download="routeId + '-logs.tar'">Download all logs (.tar)</a><a v-if="connect" class="gx-btn gx-btn--tonal" :href="connect" target="_blank" rel="noopener noreferrer">Open in connect</a></div><p v-if="!route.logArchiveAvailable && route.segments.some(item => item.logFiles?.length)" class="gx-note">A combined log archive is unavailable. Download individual log files above.</p></div>
         </template>
@@ -263,6 +263,6 @@ export const RouteWorkspace = {
       </section>
       </div>
     </template>
-    <GxDialog v-if="deleteSelection" :inert="deleting !== null" labelledby="gx-delete-videos-title" describedby="gx-delete-videos-body" alert @close="deleting === null && (deleteSelection=null)"><h3 id="gx-delete-videos-title">Delete segment videos?</h3><p id="gx-delete-videos-body">Delete the videos for segment {{ deleteSelection.number }}? Its logs stay on the device. This cannot be undone.</p><GxNotice v-if="deleteError" tone="danger">{{ deleteError }}</GxNotice><div class="gx-actions"><button class="gx-btn gx-btn--tonal" @click="deleteSelection=null">Cancel</button><button class="gx-btn gx-btn--danger" @click="deleteVideos">{{ deleting ? 'Deleting…' : 'Delete videos' }}</button></div></GxDialog>
+    <GxDialog v-if="deleteSelection" :inert="deleting !== null" labelledby="gx-delete-videos-title" describedby="gx-delete-videos-body" alert @close="deleting === null && (deleteSelection=null)"><h3 id="gx-delete-videos-title">Delete segment videos?</h3><p id="gx-delete-videos-body">Delete the videos for segment {{ deleteSelection.number }}? Its logs stay on the device. This cannot be undone.</p><GxNotice v-if="deleteError" tone="danger">{{ deleteError }}</GxNotice><div class="gx-actions"><button type="button" class="gx-btn gx-btn--tonal" @click="deleteSelection=null">Cancel</button><button type="button" class="gx-btn gx-btn--danger" @click="deleteVideos">{{ deleting ? 'Deleting…' : 'Delete videos' }}</button></div></GxDialog>
   </div>`,
 }
