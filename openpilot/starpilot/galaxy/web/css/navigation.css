@@ -120,8 +120,6 @@
 .gx-navigation__empty {min-height:180px;padding:16px}
 }
 
-.gx-navigation__token-link { margin-bottom: var(--sp-4); }
-
 .gx-navigation__gps { scroll-margin-top: 100px; display: grid; gap: var(--sp-3); }
 .gx-navigation__gps li { margin-block: var(--sp-1); line-height: 1.45; }
 .gx-navigation__gps summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }

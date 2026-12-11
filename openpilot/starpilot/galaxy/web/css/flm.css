@@ -40,7 +40,6 @@
 .gx-tuner__idea { display: grid;align-content: start;justify-items: start;gap: 12px;padding: 22px;background: var(--tuner-raised);border: 1px solid var(--tuner-border);border-left: 3px solid var(--tuner-review);border-radius: 16px;min-width: 0; }
 .gx-tuner__idea h4 { font-size: 18px;line-height: 1.4;letter-spacing: -.015em; }
 .gx-tuner__idea > p { font-size: 14px;line-height: 1.65;color: var(--on-surface-variant);max-width: 70ch; }
-.gx-tuner__idea .gx-tuner__idea-value { font-size: 25px;line-height: 1.2;color: var(--on-surface);font-variant-numeric: tabular-nums;letter-spacing: -.025em; }
 .gx-tuner__idea .gx-tuner__disclosure { width: 100%;margin: 0; }
 .gx-tuner__curve-summary { grid-template-columns: minmax(0, 1fr) auto; }
 .gx-tuner__curve-summary > :not(.gx-btn) { grid-column: 1 / -1; }
