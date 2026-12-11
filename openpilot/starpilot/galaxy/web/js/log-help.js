@@ -282,7 +282,7 @@ export const LogHelp = {
     },
     forkTitle() {
       const repo = this.stage.repo.includes("/") ? this.stage.repo : ""
-      return "This device is running a StarPilot fork" + (repo ? " (" + repo + ")" : "")
+      return `This device is running a StarPilot fork${repo ? ` (${repo})` : ""}`
     },
     missingHint() {
       if (this.selected === "controller") return "Enter your controller model and a short note above to send."

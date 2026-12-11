@@ -41,7 +41,7 @@ export function reviewModel(route, historical = false, updating = false) {
     next: 'Wait for a completed-drive report.', tone: 'neutral', manual: [], manualGroups: [], curve: [], other: [], findings: [], saved: [], areas: [], count: 0 }
   const findings = route.suggestions.filter(isConsistentSuggestion).map(row => ({ ...row,
     kind: SURFACE_NAMES.includes(row.parameter) ? 'manual' : FRICTION_NAMES.includes(row.parameter) ? 'curve' : 'earlier',
-    destination: SURFACE_NAMES.includes(row.parameter) ? 'tuner-dial-' + row.parameter : FRICTION_NAMES.includes(row.parameter) ? 'tuner-friction' : 'tuner-earlier-findings',
+    destination: SURFACE_NAMES.includes(row.parameter) ? `tuner-dial-${row.parameter}` : FRICTION_NAMES.includes(row.parameter) ? 'tuner-friction' : 'tuner-earlier-findings',
   }))
   const manual = findings.filter(row => row.kind === 'manual')
   const curve = findings.filter(row => row.kind === 'curve')

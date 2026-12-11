@@ -90,7 +90,7 @@ export const ToggleBackup = {
           if (wheel && typeof wheel === "object") delete wheel.rotate
           const result = await this.request("./api/ui/layout", { revision: current.revision, document: draft })
           if (!result.valid) throw new Error("Layout restore could not be verified.")
-          if (result.failed?.length) throw new Error("Layout restored, but these options did not change: " + result.failed.join(", "))
+          if (result.failed?.length) throw new Error(`Layout restored, but these options did not change: ${result.failed.join(", ")}`)
           this.notice = "Layout and colors restored."
         } else {
           const result = await this.request("./api/settings/restore", draft)

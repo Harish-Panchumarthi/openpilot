@@ -388,10 +388,10 @@ export const SettingsPage = {
       if (["aggressive", "standard", "relaxed"].includes(page)) {
         const name = page[0].toUpperCase() + page.slice(1)
         const main = cards[0]
-        const jerk = main.entries.filter(({ row }) => row.id?.startsWith(name + "Jerk"))
-        const follow = main.entries.filter(({ row }) => [name + "Follow", name + "FollowHigh"].includes(row.id))
+        const jerk = main.entries.filter(({ row }) => row.id?.startsWith(`${name}Jerk`))
+        const follow = main.entries.filter(({ row }) => [`${name}Follow`, `${name}FollowHigh`].includes(row.id))
         main.entries = main.entries.filter(entry => !jerk.includes(entry) && !follow.includes(entry))
-        const preset = "profile:" + page + ":following"
+        const preset = `profile:${page}:following`
         const following = cards.find(card => card.entries.some(({ row }) => row.id === preset))
         if (following?.entries.find(({ row }) => row.id === preset)?.row.value === "StarPilot Default") {
           following.entries.push(...follow)

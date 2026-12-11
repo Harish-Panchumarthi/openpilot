@@ -18,7 +18,7 @@ import { snapTargets, snapMove, snapResize, snapThreshold } from "./layout-snap.
 import { PROFILES, ROAD_COLORS, PATH_MODES, HEX, PROJECTION_DISPLAY_SWITCHES, layoutDocument, previewDocument, withDisplay, orderedWidgetIds, widgetPalette, withAlpha, widgetSize, placementLimits, clampBox, clampPlacement, overlapsReserved, previewPoint, validDocument, validSnapshot, wheelRotationAvailable } from "./onroad-layout-document.js"
 export { layoutDocument, previewDocument, withDisplay, orderedWidgetIds, widgetPalette, withAlpha, widgetSize, placementLimits, clampBox, clampPlacement, overlapsReserved, previewPoint, validDocument, validSnapshot } from "./onroad-layout-document.js"
 
-const previewVisibilityKey = projection => "gx-layout-preview-visibility-v2:" + (projection ? "starport" : "comma")
+const previewVisibilityKey = projection => `gx-layout-preview-visibility-v2:${projection ? "starport" : "comma"}`
 const oldProjectionVisibilityKey = "gx-layout-preview-visibility-v2:android-auto"
 function loadPreviewVisibility(projection) {
   const hidden = { large: {}, compact: projection ? {} : { pip_left: true } }
@@ -693,7 +693,7 @@ export const OnroadLayoutPage = {
     layers() {
       const { art, backdrop } = this.state, profile = this.projection ? "projection" : this.state.profile
       if (!art.url || !backdrop.url || art.profile !== profile || backdrop.profile !== profile || art.scene === backdrop.scene) return { art, backdrop }
-      const cached = (feed, scene) => feed.artCache.get(profile + "\n" + scene)
+      const cached = (feed, scene) => feed.artCache.get(`${profile}\n${scene}`)
       const sheet = cached(this.artFeed, backdrop.scene)
       if (sheet) return { art: { ...art, url: sheet.url, sprites: sheet.sprites, scene: sheet.scene }, backdrop }
       const screen = cached(this.backdropFeed, art.scene)
@@ -1538,7 +1538,7 @@ export const OnroadLayoutPage = {
       const number = Number(event.target.value)
       if (!Number.isFinite(number) || this.state.drag || this.state.layerDrag) return
       this.resizeBox(this.state.selected, axis === "width" ? number : this.selectedPosition.width,
-        axis === "height" ? number : this.selectedPosition.height, this.state.profile + ":" + this.state.selected + ":" + axis)
+        axis === "height" ? number : this.selectedPosition.height, `${this.state.profile}:${this.state.selected}:${axis}`)
     },
     sizeSlider(event) {
       const size = Number(event.target.value), range = this.selectedWidget?.resizable
@@ -1548,7 +1548,7 @@ export const OnroadLayoutPage = {
       const next = clampPlacement(this.limitProfile, this.state.selected, position.x, position.y, this.layout)
       if (next) {
         Object.assign(position, next)
-        this.recordChange(before, this.state.profile + ":" + this.state.selected + ":size")
+        this.recordChange(before, `${this.state.profile}:${this.state.selected}:size`)
         this.state.placementError = ""
       } else {
         position.size = previous
@@ -1569,7 +1569,7 @@ export const OnroadLayoutPage = {
       this.selectedPosition.scale = value
       // Growing back toward full size may overhang the screen edge or hit an obstacle; pull it back in.
       if (!fitChangedPlacement(this, this.state.selected, before)) return
-      this.recordChange(before, this.state.profile + ":" + this.state.selected + ":scale")
+      this.recordChange(before, `${this.state.profile}:${this.state.selected}:scale`)
       this.state.notice = ""
     },
     setUnidenDisplay(field, value) {
@@ -1580,7 +1580,7 @@ export const OnroadLayoutPage = {
       this.finishColorEdit()
       const before = clone(this.state.draft)
       this.selectedPosition[field] = value
-      this.recordChange(before, this.state.profile + ":" + this.state.selected + ":" + field)
+      this.recordChange(before, `${this.state.profile}:${this.state.selected}:${field}`)
       this.state.notice = ""
     },
     opacityInput(event) {
@@ -1588,7 +1588,7 @@ export const OnroadLayoutPage = {
       if (!this.editable || this.state.drag || this.state.layerDrag || !range || !Number.isInteger(value) || value < range.min || value > range.max) return
       const before = clone(this.state.draft)
       this.selectedPosition.opacity = value
-      this.recordChange(before, this.state.profile + ":" + this.state.selected + ":opacity")
+      this.recordChange(before, `${this.state.profile}:${this.state.selected}:opacity`)
     },
     setWheelRotation(value) {
       if (!this.editable || this.state.drag || this.state.layerDrag || !this.canRotateWheel ||
@@ -1779,17 +1779,17 @@ export const OnroadLayoutPage = {
       const before = clone(this.state.draft)
       this.state.draft.roadColors[this.state.profile][id] = value.toUpperCase()
       if (id === 'path') this.state.draft.roadColors[this.state.profile].pathMode = 'color'
-      this.recordChange(before, group && this.state.profile + ':road:' + group)
+      this.recordChange(before, group && `${this.state.profile}:road:${group}`)
       this.state.colorError = this.state.notice = ''
     },
     roadRgb(id, event) {
       const alpha = this.roadColors[id].slice(7)
-      this.roadColor(id, event.target.value + (alpha === '00' ? 'FF' : alpha), 'rgb:' + id)
+      this.roadColor(id, event.target.value + (alpha === '00' ? 'FF' : alpha), `rgb:${id}`)
     },
     roadAlpha(id, event) {
       const value = Number(event.target.value)
       if (Number.isInteger(value) && value >= 0 && value <= 255)
-        this.roadColor(id, this.roadColors[id].slice(0, 7) + value.toString(16).padStart(2, '0'), 'alpha:' + id)
+        this.roadColor(id, this.roadColors[id].slice(0, 7) + value.toString(16).padStart(2, '0'), `alpha:${id}`)
     },
     resetRoad() {
       if (!this.editable || this.state.drag) return
@@ -1813,18 +1813,18 @@ export const OnroadLayoutPage = {
       const profile = this.state.profile, widget = this.state.selected
       this.state.draft.widgetColors[profile][widget] ||= {}
       this.state.draft.widgetColors[profile][widget][id] = value.toUpperCase()
-      this.recordChange(before, group && profile + ':' + widget + ':' + group)
+      this.recordChange(before, group && `${profile}:${widget}:${group}`)
       this.state.colorError = this.state.notice = ""
     },
     colorText(id, event) { this.color(id, event.target.value.trim()); this.finishColorEdit(); event.target.value = this.selectedColors[id] },
     colorRgb(id, event) {
       const alpha = this.selectedColors[id]?.slice(7)
-      if (alpha) this.color(id, event.target.value + (alpha === '00' ? (id === 'cardFill' ? 'A6' : 'FF') : alpha), "rgb:" + id)
+      if (alpha) this.color(id, event.target.value + (alpha === '00' ? (id === 'cardFill' ? 'A6' : 'FF') : alpha), `rgb:${id}`)
     },
     colorAlpha(id, event) {
       const value = Number(event.target.value)
       if (Number.isInteger(value) && value >= 0 && value <= 255)
-        this.color(id, this.selectedColors[id].slice(0, 7) + value.toString(16).padStart(2, "0"), "alpha:" + id)
+        this.color(id, this.selectedColors[id].slice(0, 7) + value.toString(16).padStart(2, "0"), `alpha:${id}`)
     },
     alpha(color) { return parseInt(color.slice(7), 16) },
     flashLeavePrompt() {
