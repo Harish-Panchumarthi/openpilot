@@ -276,6 +276,11 @@ struct StarPilotCarState @0xf35cc4560bbf6ec2 {
   # Factory parking sensor zones [frontLeft, frontCenter, frontRight, rearLeft, rearCenter, rearRight];
   # 0 = clear, higher = closer (cluster display stage)
   parkingSensorLevels @44 :List(UInt8);
+  # Opt-in rear seat belt indicators (CGW4, classic CAN; RearSeatBeltAlerts). Raw cluster indicator values
+  # with no published meaning; the rear belt monitor compares them with the driver's indicator.
+  rearBeltsAvailable @45 :Bool;  # fresh CGW4 data
+  driverBeltIndicator @46 :UInt8;
+  rearBeltIndicators @47 :List(UInt8);  # [rearLeft, rearCenter, rearRight]
 }
 
 struct StarPilotLongitudinalPlan @0xda96579883444c35 {

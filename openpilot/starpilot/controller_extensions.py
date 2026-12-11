@@ -169,6 +169,13 @@ def configure_controller(CI, params):
     from opendbc.car.hyundai.dashboard_limit_opt_in import install as install_unverified_limit
     from openpilot.starpilot.car.hyundai.dashboard_limit_settings import requested as unverified_limit_requested
     install_unverified_limit(CI, unverified_limit_requested(params))
+    from opendbc.car.hyundai.rear_belt_opt_in import install as install_rear_belts
+    from openpilot.starpilot.car.hyundai.rear_belt import requested as rear_belts_requested
+    try:
+      install_rear_belts(CI, rear_belts_requested(params))
+    except Exception:
+      CI.CS.rear_belts = None
+      cloudlog.exception('Optional rear seat belt reader unavailable')
 
   from opendbc.car.hyundai.g90_lead import eligible as g90_lead_eligible
   if controller is not None and g90_lead_eligible(cp):

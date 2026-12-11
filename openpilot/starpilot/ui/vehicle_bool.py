@@ -6,7 +6,8 @@ VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "Alpha
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
                               "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
-                              "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts", "ManualStopAlerts", "UnverifiedDashboardSpeedLimit",
+                              "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts", "ManualStopAlerts",
+                              "RearSeatBeltAlerts", "UnverifiedDashboardSpeedLimit",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
 
 
@@ -79,6 +80,9 @@ def confirmation_question(request):
   if request.key == "StockStopSignAlerts":
     return (f"{verb} the Stop Sign warning while using factory cruise? " +
             "It runs the camera stop-sign model during factory-cruise drives, which uses extra processing. It only tells you to brake.")
+  if request.key == "RearSeatBeltAlerts":
+    from openpilot.starpilot.car.hyundai.rear_belt import CONFIRMATION as REAR_BELT_CONFIRMATION
+    return REAR_BELT_CONFIRMATION if request.value == "On" else "Stop the rear seat belt alert after the next startup?"
   if request.key == "ManualStopAlerts":
     return f"{verb} the Red Light warning while you control speed yourself? It only tells you to brake."
   if request.key == "ParkingSensorAlerts":

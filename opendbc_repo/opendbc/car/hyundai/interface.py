@@ -523,6 +523,11 @@ class CarInterface(CarInterfaceBase):
       # Opt-in posted-limit sources: isolated parsers, never part of canValid or canTimeout.
       can_packets = list(can_packets)
       unverified_limit.update(can_packets)
+    rear_belts = getattr(self.CS, "rear_belts", None)
+    if rear_belts is not None:
+      # Opt-in rear seat belt indicators: an isolated, read-only parser, never part of canValid or canTimeout.
+      can_packets = list(can_packets)
+      rear_belts.update(can_packets)
     ret = super().update(can_packets)
     self.CS.finalize_blended_cancel(ret)
     return ret

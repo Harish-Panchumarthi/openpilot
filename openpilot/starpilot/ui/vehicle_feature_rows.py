@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from openpilot.starpilot.car.hyundai import driver_prompt_settings, software_cruise_settings as hyundai_software_cruise, stock_slc_settings
-from openpilot.starpilot.car.hyundai import dashboard_limit_settings
+from openpilot.starpilot.car.hyundai import dashboard_limit_settings, rear_belt
 from openpilot.starpilot.car.subaru import software_cruise_settings as subaru_software_cruise
 from openpilot.starpilot.ui.feature_settings_state import FeatureRow, SettingLevel
 from openpilot.starpilot.car.volkswagen.preferences import MUTE_CLUSTER_TAKEOVER
@@ -169,6 +169,7 @@ def vehicle_rows(self, *, parked, configurable, system_long) -> list[FeatureRow]
   rows.extend(stock_slc_settings.rows(self, parked))
   rows.extend(driver_prompt_settings.rows(self, configurable))
   rows.extend(dashboard_limit_settings.rows(self, parked))
+  rows.extend(rear_belt.rows(self, parked))
   rows.extend(subaru_software_cruise.rows(self, parked))
   sng_capability = self._gm_stop_capability("VoltSNG")
   if sng_capability is not None:

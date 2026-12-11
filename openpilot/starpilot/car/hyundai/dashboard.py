@@ -11,6 +11,9 @@ DRIVE_MODE_MAX_AGE_NS = 2_000_000_000
 # PAS11 is event-driven while the parking system is active; older data is not shown.
 PARKING_MAX_AGE_NS = 1_000_000_000
 PARKING_ZONES = 6
+# CGW4 is periodic; an older observation means the car stopped sending it.
+REAR_BELT_MAX_AGE_NS = 2_000_000_000
+REAR_SEATS = 3
 DRIVE_MODE_ECO = 4
 DRIVE_MODE_SPORT = 5
 
@@ -22,7 +25,9 @@ def capable(cp):
 def compose(cp, parsed, state, message, *, car_state_stamp):
   if not capable(cp):
     if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'parking_sensors', None) is not None:
-      return write_parking_sensors(parsed, state, message, car_state_stamp=car_state_stamp)
+      message = write_parking_sensors(parsed, state, message, car_state_stamp=car_state_stamp)
+    if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'rear_belts', None) is not None:
+      message = write_rear_belts(parsed, state, message, car_state_stamp=car_state_stamp)
     return message
   message = write_stop_sign(parsed, state, message, car_state_stamp=car_state_stamp)
   return write_drive_mode(parsed, state, message)
@@ -40,6 +45,22 @@ def write_parking_sensors(parsed, state, message, *, car_state_stamp):
     fresh = 0 <= age <= PARKING_MAX_AGE_NS
   message.starpilotCarState.parkingSensorsAvailable = fresh
   message.starpilotCarState.parkingSensorLevels = list(observation[0]) if fresh else [0] * PARKING_ZONES
+  return message
+
+
+def write_rear_belts(parsed, state, message, *, car_state_stamp):
+  if message is None:
+    message = messaging.new_message('starpilotCarState', valid=bool(state.canValid), logMonoTime=car_state_stamp)
+    message.starpilotCarState.sourceCarStateMonoTime = car_state_stamp
+  observation = getattr(getattr(parsed, 'rear_belts', None), 'observation', None)
+  fresh = False
+  if (type(observation) is tuple and len(observation) == 3 and type(observation[1]) is tuple and
+      len(observation[1]) == REAR_SEATS and type(observation[2]) is int and state.canValid and not state.canTimeout):
+    age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[2]
+    fresh = 0 <= age <= REAR_BELT_MAX_AGE_NS
+  message.starpilotCarState.rearBeltsAvailable = fresh
+  message.starpilotCarState.driverBeltIndicator = observation[0] if fresh else 0
+  message.starpilotCarState.rearBeltIndicators = list(observation[1]) if fresh else [0] * REAR_SEATS
   return message
 
 
