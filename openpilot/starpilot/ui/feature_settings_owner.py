@@ -58,7 +58,7 @@ from openpilot.starpilot.speed_limits.runtime_settings import (
 )
 from openpilot.starpilot.aol.vehicle import policy_for as aol_policy_for
 from openpilot.starpilot.car.hyundai import driver_prompt_settings, software_cruise_settings as hyundai_software_cruise, stock_slc_settings
-from openpilot.starpilot.car.hyundai import dashboard_limit_settings
+from openpilot.starpilot.car.hyundai import dashboard_limit_settings, rear_belt
 from openpilot.starpilot.car.subaru import software_cruise_settings as subaru_software_cruise
 from openpilot.starpilot.car.volkswagen.preferences import MUTE_CLUSTER_TAKEOVER, cluster_takeover_mute_supported
 from openpilot.starpilot.feature_capabilities import longitudinal_supported as feature_longitudinal_supported
@@ -929,6 +929,7 @@ class FeatureSettingsOwner:
           self._subaru_avh_capability() is not None or self._subaru_startup_capability() is not None or self._subaru_sng_capability() is not None or
           hyundai_software_cruise.capability(self) is not None or stock_slc_settings.capability(self) is not None or
           driver_prompt_settings.capability(self) is not None or dashboard_limit_settings.capability(self) is not None or
+          rear_belt.capability(self) is not None or
           subaru_software_cruise.capability(self) is not None or
           self._gm_stop_capability("VoltSNG") is not None or
           self._gm_stop_capability("GMAutoHold") is not None or self.tesla_screen.capability() is not None or self.tesla_coop.capability() is not None or
@@ -1463,6 +1464,8 @@ class FeatureSettingsOwner:
       return driver_prompt_settings.apply(self, request)
     if key == dashboard_limit_settings.KEY:
       return dashboard_limit_settings.apply(self, request)
+    if key == rear_belt.KEY:
+      return rear_belt.apply(self, request)
     if key == "SubaruRedneckCruise":
       return subaru_software_cruise.apply(self, request)
     if key in ("VoltSNG", "GMAutoHold", "VoltOnePedalMode"):

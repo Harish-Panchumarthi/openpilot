@@ -36,3 +36,4 @@ openpilot/starpilot/longitudinal/tests/test_enhanced_stop_quality.py
 openpilot/starpilot/car/hyundai/tests/test_stock_stop_sign_gating.py
 openpilot/starpilot/car/hyundai/tests/test_dashboard_limit_settings.py
 opendbc_repo/opendbc/car/hyundai/tests/test_unverified_dashboard_limit.py
+openpilot/starpilot/car/hyundai/tests/test_rear_belt.py

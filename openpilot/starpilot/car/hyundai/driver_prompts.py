@@ -46,16 +46,20 @@ SHARP_CURVE_EVENT = 'sharpCurve'
 TRAFFIC_STOPPED_EVENT = 'trafficStopped'
 STOP_SIGN_EVENT = 'stopSignAhead'
 MANUAL_STOP_EVENT = 'manualStopAhead'
+REAR_BELT_EVENT = 'rearBeltUnbuckled'  # opt-in (RearSeatBeltAlerts); see rear_belt.py
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
-               TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT)
+               TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
+                    REAR_BELT_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
-HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT)
+HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
+                    REAR_BELT_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
 BRAKE_TO_STOP_KEY = 'BrakeToStopAlerts'
 SHARP_CURVE_KEY = 'SharpCurveAlerts'
 TRAFFIC_STOPPED_KEY = 'TrafficStoppedAlerts'
+REAR_BELT_KEY = 'RearSeatBeltAlerts'  # default off
 MANUAL_STOP_KEY = 'ManualStopAlerts'  # default on: light ahead while StarPilot is not controlling speed
 STOP_SIGN_KEY = 'StockStopSignAlerts'  # default off: runs the camera stop-sign model on factory cruise
 PREFERENCE_REFRESH_NS = 1_000_000_000
@@ -511,6 +515,8 @@ class DriverPrompts:
     self.traffic_stopped_enabled = True
     self.stop_sign_enabled = False
     self.manual_stop_enabled = True
+    self.rear_belt_enabled = False
+    self.rear_belt = None
     self.stock_stop = None
     self.stock_stop_sign = None
     self.sharp_curve = SharpCurveWarning()
@@ -534,6 +540,35 @@ class DriverPrompts:
     self.stop_sign_enabled = sign_ok and sign == b'1'  # default off: extra camera processing
     manual, manual_ok = read_saved(self.params, MANUAL_STOP_KEY, 8)
     self.manual_stop_enabled = not manual_ok or manual != b'0'  # default on
+    rear, rear_ok = read_saved(self.params, REAR_BELT_KEY, 8)
+    self.rear_belt_enabled = rear_ok and rear == b'1'  # default off: opt-in, applies after startup
+
+  def _rear_belt_alert(self, sm, CS, dt: float, now_ns: int):
+    """Rear seat belt that was buckled this trip came undone (opt-in; advisory only)."""
+    from opendbc.car.structs import car
+    from openpilot.selfdrive.selfdrived.events import AlertSize, AudibleAlert
+    from openpilot.starpilot.car.hyundai.rear_belt import MESSAGE_MAX_AGE_NS, RearBeltMonitor, seat_text
+    if not self.rear_belt_enabled:
+      self.rear_belt = None
+      return None
+    if self.rear_belt is None:
+      self.rear_belt = RearBeltMonitor()
+    state = sm['starpilotCarState'] if sm.seen['starpilotCarState'] else None
+    age_ns = now_ns - int(sm.logMonoTime['starpilotCarState'])
+    available = bool(state is not None and 0 <= age_ns <= MESSAGE_MAX_AGE_NS and state.rearBeltsAvailable and
+                     CS.canValid and not CS.canTimeout)
+    gear = CS.gearShifter
+    seats = self.rear_belt.update(
+      dt, available=available, driver_latched=not bool(CS.seatbeltUnlatched),
+      driver_code=int(state.driverBeltIndicator) if available else 0,
+      rear_codes=tuple(int(code) for code in state.rearBeltIndicators) if available else (),
+      forward_gear=gear not in (car.CarState.GearShifter.park, car.CarState.GearShifter.reverse,
+                                car.CarState.GearShifter.neutral),
+      park=gear == car.CarState.GearShifter.park)
+    if not seats:
+      return None
+    return _alert("Rear Seat Belt Unbuckled", seat_text(seats), AlertSize.mid, AudibleAlert.promptRepeat, .2,
+                  f"{REAR_BELT_EVENT}/warning", REAR_BELT_EVENT)
 
   def update(self, sm, CS, *, engaged: bool, now_ns: int, cp=None) -> list:
     """Advisory alerts for this update; never affects control."""
@@ -578,6 +613,9 @@ class DriverPrompts:
           # Visual only: the car's own parking sensors already beep.
           alerts.append(_alert("Obstacle Close", ", ".join(parking_close_zones(levels)[:2]), AlertSize.mid,
                                AudibleAlert.none, .2, f"{PARKING_EVENT}/permanent", PARKING_EVENT))
+      rear_alert = self._rear_belt_alert(sm, CS, dt, now_ns)
+      if rear_alert is not None:
+        alerts.append(rear_alert)
       stock_cruise = (cp is not None and not cp.openpilotLongitudinalControl and engaged and
                        bool(CS.cruiseState.enabled) and CS.canValid and not CS.canTimeout)
       # The driver controls speed: openpilot is off, steering only (lane centering), or the car's own
