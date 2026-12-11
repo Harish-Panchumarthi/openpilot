@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from openpilot.common.constants import CV
 from openpilot.starpilot.car.hyundai.driver_prompts import (
-  BRAKE_TO_STOP_EVENT, CURVE_COOLDOWN_S, CURVE_LAT_ACCEL_CLEAR, CURVE_LAT_ACCEL_TRIGGER, CURVE_MAX_DISPLAY_S,
+  BRAKE_TO_STOP_EVENT, MANUAL_STOP_EVENT, MANUAL_STOP_KEY, manual_stop_needed,
+  CURVE_COOLDOWN_S, CURVE_LAT_ACCEL_CLEAR, CURVE_LAT_ACCEL_TRIGGER, CURVE_MAX_DISPLAY_S,
   CURVE_MIN_SPEED, CURVE_SUSTAIN_S, PASSING_COOLDOWN, PASSING_SUSTAIN_TIME, RETURN_CLEAR_TIME, RETURN_FALLBACK_TIME,
   RETURN_MIN_DELAY, SHARP_CURVE_EVENT, SHARP_CURVE_KEY, TRAFFIC_STOPPED_COOLDOWN_S, TRAFFIC_STOPPED_EVENT,
   NAV_MANEUVER_SUPPRESS_M, NAV_MAX_AGE_NS, STOP_SIGN_EVENT, STOP_SIGN_HOLD_NS, STOP_SIGN_KEY, StockStopSignWatch,
@@ -277,10 +278,10 @@ class StockCruiseUpdateTests(unittest.TestCase):
     sm = FakeSM(messages={'radarState': NS(leadOne=lead), 'modelV2': model or curve_model(3.0 / 20., 20.)},
                 seen={'starpilotCarState': False}, logMonoTime={'starpilotCarState': 0},
                 valid={'modelV2': True, 'radarState': True})
-    CS = NS(vEgo=20., gearShifter=None, canValid=True, canTimeout=False, cruiseState=NS(enabled=cruise),
+    CS = NS(vEgo=20., aEgo=0., gearShifter=None, canValid=True, canTimeout=False, cruiseState=NS(enabled=cruise),
             leftBlinker=False, rightBlinker=False)
     cp = NS(openpilotLongitudinalControl=cp_long, carFingerprint='HYUNDAI_SANTA_FE_2022')
-    stop_watch = NS(update=lambda *args: brake, reset=lambda: None)
+    stop_watch = NS(update=lambda *args, **kwargs: brake, reset=lambda: None, light=False, horizon=None, lead_distance=None)
     prompts.stock_stop = stop_watch
     out = []
     with patch.object(driver_prompts, "_alert", lambda *args: args[-1]):
@@ -356,6 +357,78 @@ class WarningSettingsTests(unittest.TestCase):
       prompts = driver_prompts.DriverPrompts(params=None)
       prompts._preferences(1)
     self.assertTrue(prompts.stop_sign_enabled)
+
+
+class ManualStopTests(unittest.TestCase):
+  V = 15.  # m/s, about 34 mph
+
+  def test_needs_braking_when_not_slowing_enough(self):
+    d = brake_to_stop_distance(self.V) - 5.
+    required = self.V ** 2 / (2 * d)
+    self.assertTrue(manual_stop_needed(True, self.V, 0., d))  # coasting or on the gas
+    self.assertTrue(manual_stop_needed(True, self.V, -0.5 * required, d))  # braking too gently
+    self.assertFalse(manual_stop_needed(True, self.V, -required, d))  # already braking enough
+
+  def test_far_away_no_light_or_lead_stopped_first(self):
+    self.assertFalse(manual_stop_needed(True, self.V, 0., brake_to_stop_distance(self.V) + 10.))
+    self.assertFalse(manual_stop_needed(False, self.V, 0., 20.))
+    self.assertFalse(manual_stop_needed(True, self.V, 0., None))
+    self.assertFalse(manual_stop_needed(True, self.V, 0., 30., lead_distance=20.))
+
+
+class ManualStopUpdateTests(unittest.TestCase):
+  NOW = 50_000_000_000
+
+  def run_update(self, *, engaged=False, cruise=False, cp_long=True, a_ego=0., gear=None, enabled=True, light=True):
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    prompts = driver_prompts.DriverPrompts(params=None)
+    prompts.next_refresh_ns = 2 ** 62
+    prompts.parking_enabled = prompts.traffic_stopped_enabled = prompts.sharp_curve_enabled = False
+    prompts.manual_stop_enabled = enabled
+    calls = []
+    prompts.stock_stop = NS(update=lambda *args, **kwargs: calls.append(kwargs) or False, reset=lambda: None,
+                            light=light, horizon=20., lead_distance=None)
+    sm = FakeSM(messages={'radarState': NS(leadOne=NS(present=False, radar=False, dRel=0., vLead=0.)),
+                          'modelV2': curve_model(0., 15.)},
+                seen={'starpilotCarState': False}, logMonoTime={'starpilotCarState': 0},
+                valid={'modelV2': True, 'radarState': True})
+    CS = NS(vEgo=15., aEgo=a_ego, gearShifter=gear, canValid=True, canTimeout=False, cruiseState=NS(enabled=cruise),
+            leftBlinker=False, rightBlinker=False)
+    cp = NS(openpilotLongitudinalControl=cp_long, carFingerprint='HYUNDAI_SANTA_FE_2022')
+    with patch.object(driver_prompts, "_alert", lambda *args: args[-1]):
+      return prompts.update(sm, CS, engaged=engaged, now_ns=self.NOW, cp=cp), calls
+
+  def test_warns_while_driving_yourself(self):
+    out, calls = self.run_update()  # openpilot off
+    self.assertEqual(out, [MANUAL_STOP_EVENT])
+    self.assertEqual(calls, [{'manual': True}])  # gas pedal is not treated as overriding a stop
+    self.assertEqual(self.run_update(engaged=True)[0], [MANUAL_STOP_EVENT])  # lane centering only
+    self.assertEqual(self.run_update(cp_long=False, cruise=True)[0], [MANUAL_STOP_EVENT])  # car's own cruise, openpilot off
+
+  def test_quiet_when_braking_enough_or_no_light(self):
+    self.assertEqual(self.run_update(a_ego=-6.)[0], [])
+    self.assertEqual(self.run_update(light=False)[0], [])
+
+  def test_quiet_when_starpilot_controls_speed_or_setting_off(self):
+    self.assertEqual(self.run_update(engaged=True, cruise=True)[0], [])  # Enhanced Stop brakes for it
+    self.assertEqual(self.run_update(enabled=False)[0], [])
+
+  def test_quiet_in_reverse_or_park(self):
+    from opendbc.car.structs import car
+    for gear in (car.CarState.GearShifter.reverse, car.CarState.GearShifter.park):
+      self.assertEqual(self.run_update(gear=gear)[0], [])
+
+  def test_settings_default_on_and_lane_departure_default_on(self):
+    from pathlib import Path
+    from openpilot.starpilot.car.hyundai.driver_prompt_settings import KEYS
+    from openpilot.starpilot.ui.feature_defaults import BOOL_DEFAULTS
+    from openpilot.starpilot.ui.vehicle_bool import VEHICLE_BOOL_KEYS
+    self.assertIn(MANUAL_STOP_KEY, KEYS)
+    self.assertIn(MANUAL_STOP_KEY, VEHICLE_BOOL_KEYS)
+    self.assertIs(BOOL_DEFAULTS[MANUAL_STOP_KEY], True)
+    header = (Path(__file__).resolve().parents[4] / "common" / "params_keys.h").read_text()
+    self.assertIn('{"ManualStopAlerts", {PERSISTENT, BOOL, "1"}}', header)
+    self.assertIn('{"IsLdwEnabled", {PERSISTENT, BOOL, "1"}}', header)
 
 
 NAV_NOW = 50_000_000_000
