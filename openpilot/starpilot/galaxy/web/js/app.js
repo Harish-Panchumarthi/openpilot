@@ -1,4 +1,4 @@
-import { installDisclosureMotion } from './disclosure.js'
+import { installDisclosureMotion } from "./disclosure.js"
 import { startLocalization } from "./localization.js"
 import { rememberInstallPrompt } from "./install-app.js"
 import { toggleHaptic } from "./haptics.js"
@@ -14,6 +14,20 @@ import { route, navigate, navigateBack, ensureBackEntry, setRouteLeaveGuard, sta
 import { loadCatalog } from "./startup.js"
 import { Tools } from "./tools.js"
 import { galaxyTabIndex } from "./bluetooth-tabs.js"
+import { SettingsPage } from "./settings.js"
+import { SettingsRecoveryPage } from "./settings-recovery.js"
+import { ToggleSearch } from "./toggle-search.js"
+import { SaveFeedback } from "./save-feedback.js"
+import { LocalAuth } from "./auth-client.js"
+import { Home } from "./home.js"
+import { LocalAccess } from "./local-access.js"
+import { MenuTile } from "./menu-tile.js"
+import { DrivingPage, drivingPage } from "./driving.js"
+import { DevicePreferencesPage, devicePage } from "./device-preferences.js"
+import { DevicePicker } from "./device-picker.js"
+import { DeviceState } from "./device-state.js"
+import { spawnAmbientStars, pauseStarsOnSlowFirefoxScroll } from "./ambient-stars.js"
+
 window.addEventListener("beforeinstallprompt", rememberInstallPrompt)
 installDisclosureMotion()
 
@@ -21,23 +35,13 @@ const Logs = page(() => import("./logs.js").then((module) => module.Logs))
 const SoftwarePage = page(() => import("./software-status.js").then((module) => module.SoftwarePage))
 const NavigationPage = page(() => import("./navigation.js").then((module) => module.NavigationPage))
 const ModelsPage = page(() => import("./models.js").then((module) => module.ModelsPage))
-import { SettingsPage } from "./settings.js"
-import { SettingsRecoveryPage } from "./settings-recovery.js"
-import { ToggleSearch } from "./toggle-search.js"
-import { SaveFeedback } from "./save-feedback.js"
 const FlmPage = page(() => import("./flm.js").then((module) => module.FlmPage))
-import { LocalAuth } from "./auth-client.js"
-import { Home } from "./home.js"
-import { LocalAccess } from "./local-access.js"
-import { MenuTile } from "./menu-tile.js"
 const LocalRecordingsPage = page(() => import("./record-history.js").then((module) => module.LocalRecordingsPage))
 const CamerasPage = page(() => import("./cameras.js").then((module) => module.CamerasPage))
 const SentryEventsPage = page(() => import("./sentry.js").then((module) => module.SentryEventsPage))
 const VasmPage = page(() => import("./vasm.js").then((module) => module.VasmPage))
 const PipPage = page(() => import("./pip.js").then((module) => module.PipPage))
-import { DrivingPage, drivingPage } from "./driving.js"
 const LongitudinalCurvesPage = page(() => import("./longitudinal-curves.js").then((module) => module.LongitudinalCurvesPage))
-import { DevicePreferencesPage, devicePage } from "./device-preferences.js"
 const ControllersPage = page(() => import("./controllers.js").then((module) => module.ControllersPage))
 const BluetoothPage = page(() => import("./bluetooth.js").then((module) => module.BluetoothPage))
 const StarPortPage = page(() => import("./starport.js").then((module) => module.StarPortPage))
@@ -45,9 +49,6 @@ const SpotifyPage = page(() => import("./spotify.js").then((module) => module.Sp
 const OnroadLayoutPage = page(() => import("./onroad-layout.js").then((module) => module.OnroadLayoutPage))
 const GalaxyPage = page(() => import("./galaxy.js").then((module) => module.GalaxyPage))
 const NetworksPage = page(() => import("./networks.js").then((module) => module.NetworksPage))
-import { DevicePicker } from "./device-picker.js"
-import { DeviceState } from "./device-state.js"
-import { spawnAmbientStars, pauseStarsOnSlowFirefoxScroll } from "./ambient-stars.js"
 
 function page(loader) {
   return defineAsyncComponent({

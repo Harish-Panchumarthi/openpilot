@@ -580,7 +580,7 @@ export const SpotifyPage = {
             <button type="button" class="gx-icon-btn" aria-label="Next" :disabled="!can.has('skip_next')" @click="control('next')"><i class="bi bi-skip-end-fill"></i></button>
           </div>
         </div>
-        <div v-if="track && track.durationMs" class="gx-row gx-row--stack gx-spotify-now__progress">
+        <div v-if="track?.durationMs"class="gx-row gx-row--stack gx-spotify-now__progress">
           <input type="range" class="gx-slider gx-slider--galaxy" min="0" :max="track.durationMs" step="1000" :value="elapsed" :style="{ '--fill': Math.min(100, elapsed / track.durationMs * 100) + '%' }" :disabled="!can.has('seek')" aria-label="Position"
             @change="control('seek', { positionMs: Math.round(Number($event.target.value)) })" />
           <small class="gx-note">{{ formatTime(elapsed) }} / {{ formatTime(track.durationMs) }}</small>

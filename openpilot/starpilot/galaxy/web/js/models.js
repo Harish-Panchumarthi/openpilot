@@ -904,7 +904,7 @@ export const ModelsPage = {
         <GxNotice v-if="error" tone="danger" title="Models">{{ error }}</GxNotice>
         <GxNotice v-if="status.isOnroad" tone="warn">Selections apply next onroad cycle. Park before downloading models or changing Jetlink.</GxNotice>
 
-        <GxNotice v-if="progressInfo && progressInfo.failed" tone="danger" :title="progressTitle">
+        <GxNotice v-if="progressInfo?.failed" tone="danger" :title="progressTitle">
           {{ progressInfo.error || 'The download stopped.' }}<template v-if="progressInfo.percent !== null"> It stopped at {{ progressInfo.percent }}%.</template>
           <template #actions>
             <button type="button" class="gx-btn" :disabled="!retryDownloadRequest" @click="retryDownload()"><i aria-hidden="true" class="bi bi-arrow-repeat"></i> Try again</button>
