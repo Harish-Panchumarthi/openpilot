@@ -6,14 +6,14 @@ if (savedUpdateRestart()) showRestartScreen()
 let probe = null, sawOffline = false, opened = false
 function reloadWhenBack() {
   if (probe !== null || opened) return
-  probe = setTimeout(() => requestJson("./data/runtime.json")
-    .then(() => true, () => false)
-    .then(online => {
-      probe = null
-      if (opened) return
-      if (online && sawOffline) location.reload()
-      else { sawOffline ||= !online; reloadWhenBack() }
-    }), 3000)
+  probe = setTimeout(async () => {
+    let online = true
+    try { await requestJson("./data/runtime.json") } catch { online = false }
+    probe = null
+    if (opened) return
+    if (online && sawOffline) location.reload()
+    else { sawOffline ||= !online; reloadWhenBack() }
+  }, 3000)
 }
 function failed(force = false) {
   reloadWhenBack()
@@ -27,11 +27,16 @@ const migration = Promise.race([
   import("./connection-migration.js").then(module => module.retireLegacyPhone()),
   new Promise(resolve => setTimeout(resolve, 1500)),
 ]).catch(() => {})
-migration.then(() => import("./app.js")).then(() => {
+async function openApp() {
+  try {
+    await migration
+    await import("./app.js")
     clearTimeout(timer)
     if (document.querySelector("#galaxy-app .gx-app")) {
       opened = true; clearTimeout(probe); probe = null
       if (bootScreenMode() === "opening" || bootScreenMode() === "failed") dismissBootScreen()
     }
     else failed(true)
-  }).catch(() => { clearTimeout(timer); failed(true) })
+  } catch { clearTimeout(timer); failed(true) }
+}
+openApp()
