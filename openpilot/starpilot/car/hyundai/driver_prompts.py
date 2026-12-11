@@ -20,6 +20,11 @@ Stop sign ahead (opt-in, StockStopSignAlerts): on factory cruise, when the camer
 confirmed a sign and its estimated range is inside the comfortable stopping distance at the current
 speed with no car stopped before it, it tells the driver to brake. Enabling it starts the vision
 process (extra processing) on factory cruise; openpilot-longitudinal cars are unaffected.
+Manual stop (ManualStopAlerts, default on): whenever StarPilot is not controlling speed (openpilot
+off, lane centering only, or the car's own cruise), the same light detector runs; when the stop it
+sees is inside the comfortable stopping distance and the car is decelerating at less than
+MANUAL_STOP_DECEL_FRACTION of what stopping at the line needs, it tells the driver to brake. The
+driving model has no light colour: a yellow light shows up only when the model plans to stop for it.
 At most one factory-cruise warning shows at a time: Stop Sign / Brake to Stop, then Traffic Stopped,
 then Sharp Curve.
 Navigation: while route guidance has a lane-dependent maneuver (turn, ramp, fork, exit, roundabout,
@@ -40,16 +45,18 @@ BRAKE_TO_STOP_EVENT = 'brakeToStop'
 SHARP_CURVE_EVENT = 'sharpCurve'
 TRAFFIC_STOPPED_EVENT = 'trafficStopped'
 STOP_SIGN_EVENT = 'stopSignAhead'
+MANUAL_STOP_EVENT = 'manualStopAhead'
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
-               TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT)
+               TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
-HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT)
+HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
 BRAKE_TO_STOP_KEY = 'BrakeToStopAlerts'
 SHARP_CURVE_KEY = 'SharpCurveAlerts'
 TRAFFIC_STOPPED_KEY = 'TrafficStoppedAlerts'
+MANUAL_STOP_KEY = 'ManualStopAlerts'  # default on: light ahead while StarPilot is not controlling speed
 STOP_SIGN_KEY = 'StockStopSignAlerts'  # default off: runs the camera stop-sign model on factory cruise
 PREFERENCE_REFRESH_NS = 1_000_000_000
 MAX_STEP_S = 0.1  # a longer gap between updates is a pause, not elapsed driving
@@ -81,6 +88,10 @@ BRAKE_TO_STOP_REACTION_TIME = 1.5  # s
 BRAKE_TO_STOP_MIN_SPEED = 1.0  # m/s; below this the car is effectively stopped
 BRAKE_TO_STOP_LEAD_MARGIN = 5.0  # m; a lead stopped before the line means stock SCC stops for it
 BRAKE_TO_STOP_DETECTION_S = 8.0  # stop prediction horizon for the light detector
+# Manual stop: a driver already braking at this fraction of the deceleration needed to stop at the
+# line is handling it; anything less (including not braking at all) gets the warning.
+MANUAL_STOP_DECEL_FRACTION = 0.8
+MANUAL_STOP_MIN_DISTANCE_M = 1.0  # floor for the required-deceleration estimate
 
 # Sharp curve on factory cruise. 2.5 m/s^2 is roughly where a curve stops feeling comfortable;
 # below CURVE_LAT_ACCEL_CLEAR the warning ends (hysteresis).
@@ -230,6 +241,16 @@ def brake_to_stop_needed(light: bool, v_ego: float, stop_distance: float | None,
   if lead_distance is not None and lead_distance < stop_distance + BRAKE_TO_STOP_LEAD_MARGIN:
     return False
   return max(float(stop_distance), 0.0) <= brake_to_stop_distance(v_ego)
+
+
+def manual_stop_needed(light: bool, v_ego: float, a_ego: float, stop_distance: float | None,
+                       lead_distance: float | None = None) -> bool:
+  """Whether a driver controlling speed is not slowing enough for a light ahead."""
+  if not brake_to_stop_needed(light, v_ego, stop_distance, lead_distance):
+    return False
+  required = float(v_ego) ** 2 / (2.0 * max(float(stop_distance), MANUAL_STOP_MIN_DISTANCE_M))
+  decel = -float(a_ego) if math.isfinite(float(a_ego)) else 0.0
+  return decel < MANUAL_STOP_DECEL_FRACTION * required
 
 
 def _maneuver_word(value) -> str:
@@ -396,13 +417,15 @@ class StockStopWatch:
     self.detector = StopLightDetector()
     self.light = False
     self.horizon = None
+    self.lead_distance = None
 
   def reset(self):
     self.detector.reset()
     self.light = False
     self.horizon = None
+    self.lead_distance = None
 
-  def update(self, sm, CS, fingerprint: str, now_ns: int) -> bool:
+  def update(self, sm, CS, fingerprint: str, now_ns: int, *, manual: bool = False) -> bool:
     from openpilot.starpilot.conditional_mode.projection import _horizon
     from openpilot.starpilot.conditional_mode.stop import StopFrame, StopLead
     model, lead = sm['modelV2'], sm['radarState'].leadOne
@@ -414,13 +437,14 @@ class StockStopWatch:
       lead=StopLead(bool(lead.present), float(lead.dRel), float(lead.vLead), bool(lead.radar), float(lead.modelProb), False),
       standstill=bool(CS.standstill), left_blinker=bool(CS.leftBlinker), right_blinker=bool(CS.rightBlinker),
       steering_angle_deg=float(CS.steeringAngleDeg), driving_in_curve=False, car_fingerprint=fingerprint,
-      pedal_override=bool(CS.gasPressed), model_tick_mono_s=stamp, model_should_stop=bool(model.action.shouldStop),
+      # Driving by hand, the gas pedal is ordinary driving, not an override of a planned stop.
+      pedal_override=False if manual else bool(CS.gasPressed), model_tick_mono_s=stamp, model_should_stop=bool(model.action.shouldStop),
       model_desired_accel=float(model.action.desiredAcceleration)))
     # The detector answers once per model frame; keep the last answer between frames.
     if observation.light_detected is not None:
       self.light, self.horizon = observation.light_detected, horizon
-    lead_distance = float(lead.dRel) if lead.present else None
-    return brake_to_stop_needed(self.light, float(CS.vEgo), self.horizon, lead_distance)
+    self.lead_distance = float(lead.dRel) if lead.present else None
+    return brake_to_stop_needed(self.light, float(CS.vEgo), self.horizon, self.lead_distance)
 
 
 class StockStopSignWatch:
@@ -486,6 +510,7 @@ class DriverPrompts:
     self.sharp_curve_enabled = True
     self.traffic_stopped_enabled = True
     self.stop_sign_enabled = False
+    self.manual_stop_enabled = True
     self.stock_stop = None
     self.stock_stop_sign = None
     self.sharp_curve = SharpCurveWarning()
@@ -507,6 +532,8 @@ class DriverPrompts:
     self.traffic_stopped_enabled = not traffic_ok or traffic != b'0'  # default on
     sign, sign_ok = read_saved(self.params, STOP_SIGN_KEY, 8)
     self.stop_sign_enabled = sign_ok and sign == b'1'  # default off: extra camera processing
+    manual, manual_ok = read_saved(self.params, MANUAL_STOP_KEY, 8)
+    self.manual_stop_enabled = not manual_ok or manual != b'0'  # default on
 
   def update(self, sm, CS, *, engaged: bool, now_ns: int, cp=None) -> list:
     """Advisory alerts for this update; never affects control."""
@@ -553,11 +580,22 @@ class DriverPrompts:
                                AudibleAlert.none, .2, f"{PARKING_EVENT}/permanent", PARKING_EVENT))
       stock_cruise = (cp is not None and not cp.openpilotLongitudinalControl and engaged and
                        bool(CS.cruiseState.enabled) and CS.canValid and not CS.canTimeout)
-      brake_to_stop = False
-      if self.brake_to_stop_enabled and stock_cruise and sm.valid['modelV2'] and sm.valid['radarState']:
+      # The driver controls speed: openpilot is off, steering only (lane centering), or the car's own
+      # cruise is on without StarPilot. StarPilot cannot brake for a light here, so it can only warn.
+      speed_by_driver = (cp is not None and not stock_cruise and CS.canValid and not CS.canTimeout and
+                         not (engaged and cp.openpilotLongitudinalControl and bool(CS.cruiseState.enabled)) and
+                         CS.gearShifter not in (car.CarState.GearShifter.park, car.CarState.GearShifter.reverse))
+      brake_to_stop = manual_stop = False
+      watch_stop = (self.brake_to_stop_enabled and stock_cruise) or (self.manual_stop_enabled and speed_by_driver)
+      if watch_stop and sm.valid['modelV2'] and sm.valid['radarState']:
         if self.stock_stop is None:
           self.stock_stop = StockStopWatch()
-        brake_to_stop = self.stock_stop.update(sm, CS, str(cp.carFingerprint), now_ns)
+        needed = self.stock_stop.update(sm, CS, str(cp.carFingerprint), now_ns, manual=speed_by_driver)
+        if stock_cruise:
+          brake_to_stop = needed
+        else:
+          manual_stop = manual_stop_needed(self.stock_stop.light, float(CS.vEgo), float(CS.aEgo),
+                                           self.stock_stop.horizon, self.stock_stop.lead_distance)
       elif self.stock_stop is not None:
         self.stock_stop.reset()
       stop_sign = False
@@ -582,6 +620,10 @@ class DriverPrompts:
           blinker_on=bool(CS.leftBlinker or CS.rightBlinker))
       else:
         sharp_curve = self.sharp_curve.reset()
+
+      if manual_stop:
+        alerts.append(_alert("Stop Ahead", "Slow Down - Brake to Stop", AlertSize.mid, AudibleAlert.promptRepeat, .2,
+                             f"{MANUAL_STOP_EVENT}/warning", MANUAL_STOP_EVENT))
 
       # One factory-cruise warning at a time, by priority.
       shown = stock_cruise_warning(brake_to_stop, traffic_stopped, sharp_curve, stop_sign)

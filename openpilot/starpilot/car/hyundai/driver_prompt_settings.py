@@ -3,12 +3,12 @@
 from dataclasses import replace
 
 from openpilot.starpilot.car.hyundai.driver_prompts import (
-  BRAKE_TO_STOP_KEY, PARKING_KEY, PASSING_KEY, SHARP_CURVE_KEY, STOP_SIGN_KEY, TRAFFIC_STOPPED_KEY,
+  BRAKE_TO_STOP_KEY, MANUAL_STOP_KEY, PARKING_KEY, PASSING_KEY, SHARP_CURVE_KEY, STOP_SIGN_KEY, TRAFFIC_STOPPED_KEY,
 )
 from openpilot.starpilot.saved_document import commit_exact
 from openpilot.starpilot.vehicle_selection import read_selection
 
-KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY, STOP_SIGN_KEY)
+KEYS = (PASSING_KEY, PARKING_KEY, BRAKE_TO_STOP_KEY, SHARP_CURVE_KEY, TRAFFIC_STOPPED_KEY, STOP_SIGN_KEY, MANUAL_STOP_KEY)
 
 
 def eligible(cp):
@@ -76,6 +76,10 @@ def rows(owner, configurable):
   brake = owner._bool_row(BRAKE_TO_STOP_KEY, "Brake to Stop Warning", allowed,
                           "On factory cruise, warns when to brake for a stop the driving model expects (red light or stop sign) with no car stopped ahead. "
                           "Factory cruise cannot be slowed to a stop by StarPilot.")
+  manual = owner._bool_row(MANUAL_STOP_KEY, "Red Light Warning (Driving Yourself)", allowed,
+                           "When StarPilot is not controlling your speed (openpilot off, lane centering only, or the car's own "
+                           "cruise), warns when the driving model expects a stop for a light ahead and the car is not slowing "
+                           "enough to stop. Warning only.")
   curve = owner._bool_row(SHARP_CURVE_KEY, "Sharp Curve Warning", allowed,
                           "On factory cruise, warns to slow down when the road ahead curves more sharply than "
                           "is comfortable at the current speed.")
@@ -85,7 +89,7 @@ def rows(owner, configurable):
   stop_sign = owner._bool_row(STOP_SIGN_KEY, "Stop Sign Warning", allowed,
                               "On factory cruise, warns when to brake for a stop sign the camera has confirmed, with no car " +
                               "stopped ahead. Runs the camera stop-sign model during factory-cruise drives, which uses extra processing.")
-  shown = ((passing, parking, brake, stop_sign, curve, traffic) if parking_supported(owner.vehicle_params()) else
-           (passing, brake, stop_sign, curve, traffic))
+  shown = ((passing, parking, brake, manual, stop_sign, curve, traffic) if parking_supported(owner.vehicle_params()) else
+           (passing, brake, manual, stop_sign, curve, traffic))
   return tuple(replace(row, available=row.available and owner._readable(row.key), capability=identity)
                for row in shown)
