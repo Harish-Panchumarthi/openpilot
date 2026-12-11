@@ -616,9 +616,9 @@ export const SpotifyPage = {
             <div class="gx-starport-status">
               <span class="gx-starport-pill" :class="'gx-starport-pill--' + release.level" role="status">{{ release.label }}</span>
               <div class="gx-actions gx-starport-status__actions">
-                <button v-if="!setup.release.installed" class="gx-btn" :disabled="installBlocked" @click="openInstall">Install</button>
-                <button v-else-if="release.level !== 'ok'" class="gx-btn" :disabled="installBlocked" @click="openInstall">Update</button>
-                <button v-else class="gx-btn gx-btn--tonal" :disabled="installBlocked" @click="openInstall">Install newer version</button>
+                <button type="button" v-if="!setup.release.installed" class="gx-btn" :disabled="installBlocked" @click="openInstall">Install</button>
+                <button type="button" v-else-if="release.level !== 'ok'" class="gx-btn" :disabled="installBlocked" @click="openInstall">Update</button>
+                <button type="button" v-else class="gx-btn gx-btn--tonal" :disabled="installBlocked" @click="openInstall">Install newer version</button>
               </div>
             </div>
             <p v-if="installBlocked" class="gx-note" role="status">Installing Spotify needs your local network or the Galaxy tunnel. Phone audio works over Bluetooth.</p>
@@ -779,7 +779,7 @@ export const SpotifyPage = {
             <h3 id="gx-spotify-install-title">Soloist is installed</h3>
             <p class="gx-note">{{ release.label }}</p>
             <ul class="gx-starport-checks"><li v-for="check in checks" :key="check.label" :class="'gx-starport-check--' + check.status">{{ check.label }}</li></ul>
-            <button class="gx-btn gx-starport-cta" @click="closeInstall">Done</button>
+            <button type="button" class="gx-btn gx-starport-cta" @click="closeInstall">Done</button>
           </div>
           <div v-else class="gx-stack">
             <div class="gx-stack gx-starport-sheet__head">
@@ -826,7 +826,7 @@ export const SpotifyPage = {
                   <div class="gx-step-card__title"><strong>Install</strong><small>Send it to your comma and check it with Spotify</small></div>
                 </div>
                 <div class="gx-step-card__body">
-                  <button v-if="installState === 'choose'" class="gx-btn gx-starport-cta" :disabled="!!uploadReason" @click="upload">Install</button>
+                  <button type="button" v-if="installState === 'choose'" class="gx-btn gx-starport-cta" :disabled="!!uploadReason" @click="upload">Install</button>
                   <small v-if="installState === 'choose' && uploadReason && archiveFile && !archiveError" class="gx-note" role="status">{{ uploadReason }}</small>
                   <div v-if="installState === 'uploading'" role="status" aria-live="polite" class="gx-stack">
                     <div class="gx-update-progress__track" role="progressbar" aria-label="Sending to your comma" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="uploadPercent">
@@ -839,7 +839,7 @@ export const SpotifyPage = {
                   </ul>
                   <GxNotice v-if="installState === 'failed'" tone="danger">
                     <p>{{ problem }}</p>
-                    <template #actions><button class="gx-btn gx-btn--tonal" @click="chooseAgain">Choose Another File</button></template>
+                    <template #actions><button type="button" class="gx-btn gx-btn--tonal" @click="chooseAgain">Choose Another File</button></template>
                   </GxNotice>
                   <p v-if="error && installState === 'choose' && installAttempted" class="gx-starport-bad" role="alert">{{ error }}</p>
                 </div>

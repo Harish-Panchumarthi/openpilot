@@ -57,16 +57,16 @@ export const SettingsRecoveryPage = {
         <div class="gx-row__info"><label class="gx-row__label"><input type="checkbox" v-model="selected" :value="row.id" :disabled="busy || !row.resetAvailable"> {{ row.label }}</label>
           <span class="gx-row__desc">Current: <strong>{{ row.current }}</strong> · Default: {{ row.default }}</span>
           <span v-if="!row.available" class="gx-row__desc">{{ row.reason }}</span></div>
-        <button class="gx-btn gx-btn--tonal" @click="review([row.id])" :disabled="busy || !row.resetAvailable">Reset to Default</button>
+        <button type="button" class="gx-btn gx-btn--tonal" @click="review([row.id])" :disabled="busy || !row.resetAvailable">Reset to Default</button>
       </div>
       <div class="gx-panel gx-actions">
-        <button class="gx-btn gx-btn--tonal" @click="review(selected)" :disabled="busy || !selected.length">Reset Selected</button>
-        <button class="gx-btn" @click="review(snapshot.rows.filter(row => row.resetAvailable).map(row => row.id))" :disabled="busy || !snapshot.resettableCount">Reset All Non-Default Settings</button>
-        <button class="gx-btn gx-btn--tonal" @click="refresh" :disabled="busy">Refresh</button>
+        <button type="button" class="gx-btn gx-btn--tonal" @click="review(selected)" :disabled="busy || !selected.length">Reset Selected</button>
+        <button type="button" class="gx-btn" @click="review(snapshot.rows.filter(row => row.resetAvailable).map(row => row.id))" :disabled="busy || !snapshot.resettableCount">Reset All Non-Default Settings</button>
+        <button type="button" class="gx-btn gx-btn--tonal" @click="refresh" :disabled="busy">Refresh</button>
       </div>
     </section></template>
     <GxDialog v-if="pending" labelledby="recovery-question" @close="pending = null">
       <h2 id="recovery-question">{{ pending.question }}</h2><ul><li v-for="label in pending.labels" :key="label">{{ label }}</li></ul>
-      <div class="gx-actions"><button class="gx-btn gx-btn--tonal" @click="pending = null" :disabled="busy">Cancel</button><button class="gx-btn" @click="confirm" :disabled="busy">Reset Settings</button></div>
+      <div class="gx-actions"><button type="button" class="gx-btn gx-btn--tonal" @click="pending = null" :disabled="busy">Cancel</button><button type="button" class="gx-btn" @click="confirm" :disabled="busy">Reset Settings</button></div>
     </GxDialog></section>`,
 }
