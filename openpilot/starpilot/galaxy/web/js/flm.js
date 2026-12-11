@@ -124,7 +124,7 @@ export const FlmPage = {
       if (this.loading && !this.report) return 'Connecting…'
       if (!this.choiceLive && !this.live) return this.state.key === 'offline' ? 'Connection interrupted' : 'Waiting for device'
       if (this.preference?.controller !== undefined && this.preference.controller !== 'torque') return 'Connected'
-      return this.preference?.valid ? 'Connected · Auto Learn ' + (this.preference.enabled ? 'on' : 'off') : 'Connected'
+      return this.preference?.valid ? `Connected · Auto Learn ${this.preference.enabled ? 'on' : 'off'}` : 'Connected'
     },
 
     connectionTone() { return this.error || !this.choiceLive ? 'muted' : this.preference?.enabled ? 'ready' : 'muted' },
@@ -287,7 +287,7 @@ export const FlmPage = {
       return this.manualFeed.resetDefault(index)
     },
 
-    detailLabel(key) { return ['Fit attempts', 'Fit results', 'Fit in progress', 'Submitted fit jobs (reporter lifetime)'].includes(key) ? 'Legacy fitter · ' + key : readable(key) },
+    detailLabel(key) { return ['Fit attempts', 'Fit results', 'Fit in progress', 'Submitted fit jobs (reporter lifetime)'].includes(key) ? `Legacy fitter · ${key}` : readable(key) },
     amount(value) { return value === null || value === undefined ? "—" : value.toLocaleString() },
     parameterLabel(name) { return PARAMETER_LABELS[name] || readable(name) },
     groupChanges(group) {
@@ -312,7 +312,7 @@ export const FlmPage = {
       const group = this.navigationGroups.find(group => group.names.includes(name))
       if (group) this.group = group.id
       await this.$nextTick()
-      const target = document.getElementById(FRICTION_NAMES.includes(name) ? 'tuner-friction' : 'tuner-dial-' + name)
+      const target = document.getElementById(FRICTION_NAMES.includes(name) ? 'tuner-friction' : `tuner-dial-${name}`)
       this.revealSection(target, true)
     },
     revealSection(target, focus = false) {
@@ -334,7 +334,7 @@ export const FlmPage = {
       this.view = view
       const controls = this.syncManualControls()
       if (changed) this.$nextTick(() => {
-        this.revealSection(document.getElementById('tuner-panel-' + view))
+        this.revealSection(document.getElementById(`tuner-panel-${view}`))
       })
       return controls
     },

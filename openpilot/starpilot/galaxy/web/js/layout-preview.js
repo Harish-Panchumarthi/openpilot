@@ -180,7 +180,7 @@ export class LayoutPreviewFeed {
     const renderKey = JSON.stringify([documentKey, profile, scene])
     if (renderKey !== this.failureKey) { this.failureKey = renderKey; this.failures = 0 }
     if (this.art || this.backdrop) {
-      const cacheKey = profile + "\n" + scene, cached = this.artCache.get(cacheKey)
+      const cacheKey = `${profile}\n${scene}`, cached = this.artCache.get(cacheKey)
       if (cached) this.latestArt.set(profile, cacheKey)
       const shown = cached || this.artCache.get(this.latestArt.get(profile))
       this.currentUrl = shown?.url || null
@@ -218,7 +218,7 @@ export class LayoutPreviewFeed {
     let forbidden = false, denied = false, busy = false
     const stale = () => !this.active || item.version !== this.version || request.signal.aborted
     const work = (async () => {
-      const cacheKey = item.profile + "\n" + item.scene
+      const cacheKey = `${item.profile}\n${item.scene}`
       const slot = this.store && (typeof location !== "undefined" ? location.pathname : "") + (item.profile === "large" ? "\nhorizon-v2" : "") + (this.art ? "\nwidget-art-v2" : "") + "\n" + cacheKey
       let saved = null
       if (slot) {

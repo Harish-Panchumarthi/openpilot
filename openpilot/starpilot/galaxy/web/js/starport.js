@@ -612,7 +612,7 @@ export const StarPortPage = {
     homeTitle() {
       if (this.wired) return "Wired Android Auto"
       if (this.app) return "Headunit Emulator"
-      return this.projecting ? "Connected to " + this.connectionName : this.runtime?.running ? "Connecting to " + this.connectionName : this.connectionName
+      return this.projecting ? `Connected to ${this.connectionName}` : this.runtime?.running ? `Connecting to ${this.connectionName}` : this.connectionName
     },
     wirelessHome() { return !this.wired && !this.app },
     connectionName() { return this.app === "HeadunitPad" ? "iPad" : this.app ? "tablet" : this.wired ? "car" : this.selected?.name || "car" },

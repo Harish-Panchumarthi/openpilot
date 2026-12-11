@@ -66,5 +66,5 @@ export function wikiLink(path, page = '') {
   const settingsPage = page || (path.startsWith('/driving/') ? path.slice('/driving/'.length) : '')
   // A settings page must have its own guide; never fall back to the generic Toggles guide.
   const target = settingsPage ? lookup(SETTINGS_WIKI_LINKS, settingsPage) : WIKI_LINKS[path]
-  return target === undefined ? null : 'https://wiki.firestar.link/' + target
+  return target === undefined ? null : `https://wiki.firestar.link/${target}`
 }

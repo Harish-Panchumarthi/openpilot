@@ -9,7 +9,7 @@ export const DrivingHelp = {
   data: () => ({ copied: false }),
   computed: {
     routeDetails() {
-      return this.routeId + (this.segment === null ? "" : " · Segment " + this.segment)
+      return `${this.routeId}${this.segment === null ? "" : ` · Segment ${this.segment}`}`
     },
   },
   watch: { routeDetails() { this.copied = false } },
