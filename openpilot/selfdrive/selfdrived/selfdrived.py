@@ -32,6 +32,7 @@ from openpilot.selfdrive.selfdrived.events import Events, ET, Alert, EngagementA
 from openpilot.selfdrive.selfdrived.bookmarks import BookmarkCounter
 from openpilot.starpilot.bookmark_state import BookmarkCheckpoint
 from openpilot.starpilot.longitudinal.enhanced_stop_alert import HoldAlertState, EVENT_TYPE as FORCE_STOP_HOLD
+from openpilot.starpilot.lateral.low_speed_saturation import LowSpeedSaturation
 from openpilot.starpilot.longitudinal.enhanced_stop_alert import LATE_EVENT_TYPE as LATE_STOP_AHEAD, late_stop_alert_active
 from openpilot.selfdrive.selfdrived.helpers import (ExcessiveActuationCheck, jetlink_in_control, jetlink_lost_alert,
                                                     update_big_model_status, update_jetlink_swaps)
@@ -272,6 +273,7 @@ class SelfdriveD:
     self.kona_label_pedal_guard = early_kona_ev_label_profile(self.CP)
     self.kona_factory_pedal_override = False
     self.last_steering_pressed_frame = 0
+    self.low_speed_saturation = LowSpeedSaturation(DT_CTRL)
     self.hkg_angle_steering = bool(self.CP.brand == 'hyundai' and not self.CP.notCar and
       self.CP.steerControlType == car.CarParams.SteerControlType.angle and
       self.CP.flags & HyundaiFlags.CANFD and self.CP.flags & HyundaiFlags.CANFD_ANGLE_STEERING)
@@ -806,6 +808,17 @@ class SelfdriveD:
       # TODO: lac.saturated includes speed and other checks, should be pulled out
       if undershooting and turning and lac.saturated:
         self.events.add(EventName.steerSaturated)
+    # Below openpilot's 10 m/s saturation check: warn when a torque-steered car is at its torque
+    # limit and turning less than planned (roundabouts, tight turns). Warning only.
+    torque_state = controlstate.lateralControlState.which() == 'torqueState'
+    if (self.low_speed_saturation.update(
+          active=bool(lac.active) and not self.CP.notCar, torque_control=torque_state, v_ego=CS.vEgo,
+          output=lac.output if torque_state else 0.0,
+          desired_lat_accel=lac.desiredLateralAccel if torque_state else 0.0,
+          actual_lat_accel=lac.actualLateralAccel if torque_state else 0.0,
+          steering_pressed=CS.steeringPressed, driver_torque=CS.steeringTorque) and
+        EventName.steerSaturated not in self.events.names):
+      self.events.add(EventName.steerSaturated)
 
     self._update_hkg_angle_limit_warning(CS)
 
