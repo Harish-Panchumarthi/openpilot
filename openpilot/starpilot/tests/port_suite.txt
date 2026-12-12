@@ -38,3 +38,4 @@ openpilot/starpilot/car/hyundai/tests/test_rear_belt.py
 openpilot/starpilot/audio/tests/test_voice_alerts.py
 openpilot/selfdrive/ui/tests/test_message_list_slicing.py
 openpilot/starpilot/ui/tests/test_tesla_style.py
+openpilot/starpilot/lateral/tests/test_low_speed_saturation.py
