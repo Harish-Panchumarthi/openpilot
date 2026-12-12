@@ -43,3 +43,4 @@ openpilot/starpilot/navigation/tests/test_route_prompts.py
 openpilot/starpilot/lateral/tests/test_turn_initiation_default.py
 openpilot/starpilot/galaxy/tests/test_flm_auto_apply.py
 openpilot/starpilot/navigation/tests/test_route_relay.py
+openpilot/starpilot/tests/test_autonomy_defaults.py

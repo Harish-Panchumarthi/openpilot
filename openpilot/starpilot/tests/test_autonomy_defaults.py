@@ -1,0 +1,70 @@
+from pathlib import Path
+import json
+import tempfile
+import unittest
+
+from openpilot.starpilot import autonomy_defaults as enrollment
+from openpilot.starpilot.lateral.lane_change_preferences import KEY, LaneChangePolicy, decode
+
+
+class FilesystemParams:
+  def __init__(self, namespace):
+    self.namespace = namespace
+
+  def get_param_path(self):
+    return str(self.namespace)
+
+
+class AutonomyDefaultsTests(unittest.TestCase):
+  def setUp(self):
+    temporary = tempfile.TemporaryDirectory()
+    self.addCleanup(temporary.cleanup)
+    root = Path(temporary.name)
+    self.namespace = root / "params" / "d"
+    self.namespace.mkdir(parents=True)
+    self.params = FilesystemParams(self.namespace)
+    self.storage = root / "storage"
+
+  def enroll(self):
+    return enrollment.enroll_autonomy_defaults(self.params, self.storage)
+
+  def test_switches_features_on_once(self):
+    for key in enrollment.BOOLEAN_KEYS:
+      (self.namespace / key).write_bytes(b"0")
+    changed = self.enroll()
+    self.assertEqual(set(changed), {*enrollment.BOOLEAN_KEYS, KEY})
+    for key in enrollment.BOOLEAN_KEYS:
+      self.assertEqual((self.namespace / key).read_bytes(), b"1")
+    policy = decode((self.namespace / KEY).read_bytes())
+    self.assertTrue(policy.auto_lane_change)
+    self.assertEqual(policy.one_per_signal, LaneChangePolicy().one_per_signal)
+
+  def test_drivers_later_choices_are_kept(self):
+    self.enroll()
+    (self.namespace / "SpeedLimitController").write_bytes(b"0")
+    self.assertEqual(self.enroll(), ())
+    self.assertEqual((self.namespace / "SpeedLimitController").read_bytes(), b"0")
+
+  def test_existing_lane_change_choices_are_preserved(self):
+    from openpilot.starpilot.lateral.lane_change_preferences import to_value
+    from dataclasses import replace
+    saved = replace(LaneChangePolicy(), auto_delay_s=2.5, close_gap=True)
+    (self.namespace / KEY).write_bytes(json.dumps(to_value(saved), separators=(",", ":"), sort_keys=True).encode())
+    self.enroll()
+    policy = decode((self.namespace / KEY).read_bytes())
+    self.assertTrue(policy.auto_lane_change)
+    self.assertEqual((policy.auto_delay_s, policy.close_gap), (2.5, True))
+
+  def test_unreadable_lane_change_document_is_left_alone(self):
+    (self.namespace / KEY).write_bytes(b"{broken")
+    changed = self.enroll()
+    self.assertNotIn(KEY, changed)
+    self.assertEqual((self.namespace / KEY).read_bytes(), b"{broken")
+
+  def test_manager_enrolls_before_defaults(self):
+    manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
+    self.assertIn("enroll_autonomy_defaults(params, starpilot_storage_root())", manager)
+
+
+if __name__ == "__main__":
+  unittest.main()

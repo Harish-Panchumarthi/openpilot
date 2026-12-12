@@ -1,0 +1,71 @@
+"""Switch on the port's driver-supervised autonomy features once per settings namespace.
+
+All of these are existing StarPilot settings with their own Settings rows, so the driver can turn
+any of them off again; the marker under StarPilot storage keeps that choice from being undone.
+
+- SpeedLimitController: the set speed follows the detected speed limit (openpilot longitudinal only).
+- CurveSpeedController: slows for curves ahead using learned cornering comfort (openpilot longitudinal).
+- GreenLightAlert / LeadDepartingAlert: chime when the light turns green or the car ahead pulls away.
+- LaneChangePreferences.autoLaneChange: after the driver's turn signal, the lane change starts without a
+  wheel nudge once the lane is clear. The signal is still required, and an occupied blind spot or a
+  missing lane still blocks it (selfdrive/controls/lib/desire_helper.py).
+
+Nothing here engages openpilot, changes driver monitoring, or touches safety code.
+"""
+
+from dataclasses import replace
+import json
+from pathlib import Path
+
+from openpilot.starpilot.state_migration import (
+  _atomic_write, _fsync_dir, _outside_params, _params_lock, _private_dir, _read_value, canonical_json, digest,
+)
+
+MARKER_DIR = "autonomy-defaults-once"
+VERSION = 1
+BOOLEAN_KEYS = ("SpeedLimitController", "CurveSpeedController", "GreenLightAlert", "LeadDepartingAlert")
+
+
+def _lane_change_document(raw):
+  """Saved lane-change preferences with automatic lane changes on; None leaves an unreadable document alone."""
+  from openpilot.starpilot.lateral.lane_change_preferences import LaneChangePolicy, decode, to_value
+  policy = LaneChangePolicy() if raw is None else decode(raw)
+  if policy is None:
+    return None
+  return json.dumps(to_value(replace(policy, auto_lane_change=True)), separators=(",", ":"), sort_keys=True,
+                    allow_nan=False).encode()
+
+
+def enroll_autonomy_defaults(params, storage) -> tuple[str, ...]:
+  """Keys this call changed; empty when already enrolled."""
+  from openpilot.starpilot.lateral.lane_change_preferences import KEY as LANE_CHANGE_KEY
+  namespace, storage = Path(params.get_param_path()).absolute(), Path(storage).absolute()
+  _outside_params(namespace, storage)
+  with _params_lock(namespace):
+    marker_dir = storage / MARKER_DIR
+    new_directory = not marker_dir.exists()
+    _private_dir(marker_dir)
+    if new_directory:
+      _fsync_dir(storage)
+    marker = marker_dir / f"{digest(str(namespace).encode())}.json"
+    if marker.exists():
+      return ()
+
+    def current(key):
+      try:
+        return _read_value(namespace / key)
+      except FileNotFoundError:
+        return None
+
+    changed = []
+    for key in BOOLEAN_KEYS:
+      if current(key) != b"1":
+        _atomic_write(namespace / key, b"1")
+        changed.append(key)
+    raw = current(LANE_CHANGE_KEY)
+    desired = _lane_change_document(raw)
+    if desired is not None and desired != raw:
+      _atomic_write(namespace / LANE_CHANGE_KEY, desired)
+      changed.append(LANE_CHANGE_KEY)
+    _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "changed": changed}))
+    return tuple(changed)
