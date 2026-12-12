@@ -15,6 +15,7 @@ from openpilot.starpilot.ui.rainbow_path import RainbowPath
 from openpilot.starpilot.ui.road_colors import edge_gradient, lane_color, path_mode, solid_gradient
 from openpilot.starpilot.ui.layout_preview_renderer import render_sample_road, sample_state
 from openpilot.starpilot.ui.presentation import Profile
+from openpilot.starpilot.ui import tesla_style
 
 
 def rgba(color):
@@ -150,7 +151,7 @@ def test_native_preview_uses_draft_only_and_shared_gradients(profile):
   assert not state.camera_available
 
 
-@pytest.mark.parametrize("module", [large, compact])
+@pytest.mark.parametrize("module", [large])  # the comma 4 default path is Tesla style, tested below
 def test_default_gradient_reuses_quantized_colors_and_keeps_filter_cadence(monkeypatch, module):
   from types import SimpleNamespace
 
@@ -203,7 +204,7 @@ def test_replay_missing_model_or_calibration_never_paints_cached_geometry(monkey
   renderer._torque_filter.update.assert_not_called()
 
 
-@pytest.mark.parametrize('module', [large, compact])
+@pytest.mark.parametrize('module', [large])  # the comma 4 default path does not follow throttle
 def test_replay_missing_longitudinal_plan_uses_neutral_path_feedback(monkeypatch, module):
   class Messages(dict):
     seen = {'longitudinalPlan': False}
@@ -239,7 +240,54 @@ def test_compact_disengaged_path_narrows_around_original_center():
     renderer._draw_disengaged_path(True)
   _, points, color = draw.call_args.args
   np.testing.assert_array_equal(points, [[11, 40], [11, 30], [29, 30], [29, 40]])
-  assert rgba(color)[:3] == (0, 0, 0) and color.a > 0
+  assert rgba(color)[:3] == tesla_style.STANDBY and color.a > 0
+
+
+@pytest.mark.parametrize('status,glow_rgb,core_rgb', [
+  (UIStatus.ENGAGED, tesla_style.BLUE, tesla_style.BLUE_CORE),
+  (UIStatus.OVERRIDE, tesla_style.STANDBY, tesla_style.STANDBY),
+])
+def test_compact_default_path_is_tesla_glow_and_core(monkeypatch, status, glow_rgb, core_rgb):
+  renderer = compact.ModelRenderer.__new__(compact.ModelRenderer)
+  renderer._rect = rl.Rectangle(0, 0, 476, 240)
+  renderer._path = NS(projected_points=np.array([[0, 240], [40, 100], [60, 100], [100, 240]], dtype=np.float32))
+  renderer._experimental_mode = True  # Tesla style in experimental mode too
+  renderer._rainbow_path = NS(refresh_enabled=Mock(return_value=False))
+  renderer._visual_status = Mock(return_value=status)
+  renderer.road_style = {"pathMode": "acceleration"}
+  monkeypatch.setattr(compact, "ui_state", NS(display_time_ns=lambda: 1))
+  draw = Mock()
+  monkeypatch.setattr(compact, "draw_polygon", draw)
+  renderer._draw_path({})
+  (glow_call, core_call) = draw.call_args_list
+  glow, core = glow_call.kwargs['gradient'], core_call.kwargs['gradient']
+  assert rgba(glow.colors[0])[:3] == glow_rgb and rgba(core.colors[0])[:3] == core_rgb
+  np.testing.assert_array_equal(glow_call.args[1], renderer._path.projected_points)
+  core_width = core_call.args[1][3, 0] - core_call.args[1][0, 0]
+  assert core_width == pytest.approx(100 * tesla_style.PATH_CORE_SHARE)
+
+
+def test_compact_default_lanes_are_tesla_blue_for_your_lane_with_glow():
+  renderer = compact.ModelRenderer.__new__(compact.ModelRenderer)
+  renderer._rect = rl.Rectangle(0, 0, 476, 240)
+  ribbon = np.array([[0, 240], [10, 100], [12, 100], [4, 240]], dtype=np.float32)
+  renderer._lane_lines = [NS(projected_points=ribbon.copy()) for _ in range(4)]
+  renderer._road_edges = []
+  renderer._lane_line_probs = [1.0, 1.0, 1.0, 1.0]
+  renderer.road_style = {}
+  renderer._visual_status = lambda: UIStatus.ENGAGED
+  renderer._torque_filter = NS(x=0.0)
+  with patch.object(compact, 'lane_centering_direction', return_value=0), patch.object(compact, 'draw_polygon') as draw:
+    renderer._draw_lane_lines()
+  colors = [rgba(call.args[2]) for call in draw.call_args_list]
+  # outer, glow + your left line, glow + your right line, outer
+  assert [c[:3] for c in colors] == [tesla_style.NEUTRAL, tesla_style.BLUE, tesla_style.BLUE,
+                                     tesla_style.BLUE, tesla_style.BLUE, tesla_style.NEUTRAL]
+  assert colors[1][3] < colors[2][3], 'glow is fainter than the line'
+  renderer._visual_status = lambda: UIStatus.DISENGAGED
+  with patch.object(compact, 'lane_centering_direction', return_value=0), patch.object(compact, 'draw_polygon') as draw:
+    renderer._draw_lane_lines()
+  assert {rgba(call.args[2])[:3] for call in draw.call_args_list} == {tesla_style.STANDBY}
 
 
 def test_compact_available_path_requires_fresh_drive_calibration_and_hardware():

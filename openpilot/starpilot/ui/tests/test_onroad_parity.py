@@ -8,6 +8,7 @@ import numpy as np
 from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.selfdrive.ui.mici.onroad import model_renderer as native_model
+from openpilot.starpilot.ui import tesla_style
 from openpilot.selfdrive.ui.ui_state import UIStatus
 from openpilot.starpilot.ui import path_markers
 from openpilot.starpilot.ui.path_markers import PathMarkerInput
@@ -147,14 +148,14 @@ def test_aol_lane_and_path_colors_do_not_use_disengaged_black(monkeypatch):
   ui = NS(status=UIStatus.DISENGAGED, params=Mock(), display_time_ns=lambda: 1_000_000_000)
   with patch.object(native_model, 'ui_state', ui), patch.object(path_markers, 'ui_state', ui), \
        patch.object(native_model, 'draw_polygon') as polygon:
-    assert renderer._get_ll_color(0.7, True, True).r == 0
-    renderer._draw_path({'longitudinalPlan': NS(allowThrottle=True)})
-    assert polygon.call_args.args[2].a == 90
+    color = renderer._get_ll_color(0.7, True, True)
+    assert (color.r, color.g, color.b) == tesla_style.STANDBY
     renderer._markers = PathMarkerInput(lateral_active=True)
-    assert renderer._get_ll_color(0.7, True, True).g == 255
+    color = renderer._get_ll_color(0.7, True, True)
+    assert (color.r, color.g, color.b) == tesla_style.BLUE, 'Always On Lateral counts as engaged'
     renderer._draw_path({'longitudinalPlan': NS(allowThrottle=True)})
-    assert polygon.call_args.args[2].r == 255
-    assert polygon.call_args.args[2].a == 30
+    glow = polygon.call_args_list[0].kwargs['gradient'].colors[0]
+    assert (glow.r, glow.g, glow.b) == tesla_style.BLUE
 
 
 def test_accepted_reasons_dispatch_original_compact_icons():

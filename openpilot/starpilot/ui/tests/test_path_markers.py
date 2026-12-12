@@ -325,7 +325,9 @@ def draw_text(monkeypatch, line, avoid=None, text='66 ft', alpha=.5):
   monkeypatch.setattr(pm.gui_app, 'font', lambda *_: object())
   monkeypatch.setattr(pm, 'measure_text_cached', lambda _font, label, size: NS(x=size * len(label) / 2, y=size))
   monkeypatch.setattr(pm.rl, 'draw_text_ex', draw)
+  monkeypatch.setattr(pm.rl, 'draw_rectangle_rounded', pill := Mock())
   renderer._draw_lead_info(line, text, alpha, avoid)
+  assert pill.call_count == 1 and pill.call_args.args[-1].a == int(int(255 * alpha) * .62), 'dark pill behind the text'
   return [(call.args[1], call.args[2].x, call.args[2].y, call.args[3], call.args[5].r, call.args[5].a)
           for call in draw.call_args_list if call.args[5].r == 255]
 

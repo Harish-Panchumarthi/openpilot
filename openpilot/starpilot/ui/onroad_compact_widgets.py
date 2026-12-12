@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from openpilot.starpilot.ui.raylib import draw_circle_gradient_legacy, rl
+from openpilot.starpilot.ui.raylib import rl
 
 from opendbc.car.structs import car
 from openpilot.starpilot.conditional_mode.policy import ModeChoice
@@ -50,6 +50,12 @@ def draw_stop_light_icon(rect: rl.Rectangle) -> None:
     rl.draw_circle(int(cx), int(y), 7, rl.Color(7, 12, 16, 255))
     rl.draw_circle(int(cx), int(y), 5, fill)
   rl.draw_circle(int(cx - 2), int(cy - 20), 2, rl.Color(255, 182, 185, 255))
+
+
+def draw_max_speed_card(card: rl.Rectangle, opacity: float) -> None:
+  """Translucent rounded card with a thin light rim behind MAX, readable over bright sky."""
+  rl.draw_rectangle_rounded(card, 0.28, 10, rl.Color(12, 14, 18, int(150 * opacity)))
+  rl.draw_rectangle_rounded_lines_ex(card, 0.28, 10, 1.5, rl.Color(255, 255, 255, int(40 * opacity)))
 
 
 def compact_wheel_warning(state: OnroadState) -> bool:
@@ -126,11 +132,7 @@ class CompactHudRenderer:
     pos = placement(state.customization, "compact", "max_speed")
     mx, my = pos["x"], pos["y"]
     if set_speed_alpha > 0.01 and placement(state.customization, "compact", "max_speed")["enabled"]:
-      shadow = rl.Color(0, 0, 0, int(255 / 2 * set_speed_alpha))
-      try:
-        rl.draw_circle_gradient(rl.Vector2(81 + mx, 81 + my), 81, shadow, rl.BLANK)
-      except (RuntimeError, TypeError):
-        draw_circle_gradient_legacy(int(81 + mx), int(81 + my), 81, shadow, rl.BLANK)
+      draw_max_speed_card(rl.Rectangle(10 + mx, 10 + my, 140, 142), set_speed_alpha)
       red, green, blue, alpha = rgba(state.customization, "text", "compact", "max_speed")
       color = rl.Color(red, green, blue, int(alpha * 0.9 * set_speed_alpha))
       speed_size = 112
