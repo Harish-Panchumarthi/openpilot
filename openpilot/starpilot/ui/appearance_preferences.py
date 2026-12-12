@@ -17,10 +17,9 @@ class CameraViewChoice(IntEnum):
   STANDARD = 2
   WIDE = 3
   NONE = 4
-  MODEL = 5  # bird's-eye scene drawn from model + radar outputs; onroad it acts as None
 
 
-CAMERA_LABELS = ("Auto", "Driver", "Standard", "Wide", "None", "Model")
+CAMERA_LABELS = ("Auto", "Driver", "Standard", "Wide", "None")
 
 
 class LeadInfoMode(IntEnum):
@@ -70,7 +69,7 @@ def read_camera_view(params: Any) -> SavedCameraView:
   if raw is None:
     return SavedCameraView(None, CameraViewChoice.STANDARD, True)
   try:
-    if raw not in (b"0", b"1", b"2", b"3", b"4", b"5"):
+    if raw not in (b"0", b"1", b"2", b"3", b"4"):
       raise ValueError("Invalid camera choice")
     return SavedCameraView(raw, CameraViewChoice(int(raw)), True)
   except (TypeError, ValueError):
@@ -178,7 +177,6 @@ class OnroadAppearance:
   driver_camera_on_reverse: bool = False
   hide_personality_alerts: bool = False
   wheel_pedal_feedback: bool = False
-  model_scene: bool = False  # saved Model view: camera_view is NONE, the scene fills the frame
 
 
 def onroad_appearance(params: Any) -> OnroadAppearance:
@@ -187,11 +185,6 @@ def onroad_appearance(params: Any) -> OnroadAppearance:
   show_lead = values["HideLeadMarker"] is False
   lead_mode = read_lead_info(params).mode if show_lead else None
   camera_view = read_camera_view(params).value
-  # Model view keeps every None policy (no camera stream, reverse camera, HUD placement) and only
-  # swaps the black fill for the scene, so the rest of the onroad UI needs no new case.
-  model_scene = camera_view == CameraViewChoice.MODEL
-  if model_scene:
-    camera_view = CameraViewChoice.NONE
   try:
     metric_raw, metric_readable = read_saved(params, "IsMetric", 8)
   except (AttributeError, OSError, TypeError, ValueError):
@@ -211,5 +204,4 @@ def onroad_appearance(params: Any) -> OnroadAppearance:
     lead_info_metric=metric,
     camera_view=camera_view if camera_view is not None else CameraViewChoice.STANDARD,
     driver_camera_on_reverse=values["DriverCamera"] is True,
-    model_scene=model_scene,
   )

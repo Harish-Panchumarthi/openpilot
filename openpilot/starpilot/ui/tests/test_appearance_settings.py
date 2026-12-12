@@ -52,7 +52,7 @@ class AppearanceSettingsTests(unittest.TestCase):
   def test_absent_defaults_are_read_only_and_match_both_views(self):
     self.assertEqual(onroad_appearance(self.params), OnroadAppearance())
     self.assertEqual(tuple(row.key for row in self.owner.snapshot(Profile.LARGE).rows),
-                     ("CameraView", "DeveloperSidebar", "HidePersonalityAlerts", "ShowBrakeStatus", "HideLeadMarker", "LeadInfo",
+                     ("DeveloperSidebar", "HidePersonalityAlerts", "ShowBrakeStatus", "HideLeadMarker", "LeadInfo",
                       "BlindSpotMetrics", "SignalMetrics", "TurnByTurn:large", "ReduceMotion"))
     self.assertEqual(tuple(row.key for row in self.owner.snapshot(Profile.COMPACT).rows),
                      ("CameraView", "DriverCamera", "StockConfidenceBallWidget", "HidePersonalityAlerts", "ShowBrakeStatus",
@@ -72,8 +72,6 @@ class AppearanceSettingsTests(unittest.TestCase):
                      ("Use StarPilot Widgets", "On"))
     self.assertEqual(self.row("HideLeadMarker", Profile.COMPACT).value, "Off")
     self.assertEqual(self.row("CameraView", Profile.COMPACT).value, "Standard")
-    self.assertEqual(self.row("CameraView").choices, self.row("CameraView", Profile.COMPACT).choices)
-    self.assertEqual(self.row("CameraView").choices[-1], "Model")
     self.assertEqual(self.row("DriverCamera", Profile.COMPACT).value, "Off")
     self.assertIn("border highlights apply to C4 only", self.owner.snapshot(Profile.LARGE).subtitle)
 

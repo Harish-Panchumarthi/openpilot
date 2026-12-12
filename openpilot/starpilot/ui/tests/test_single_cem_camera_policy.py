@@ -147,37 +147,3 @@ def test_large_camera_never_draws_road_geometry_over_driver_or_hidden_view(choic
       view.render_camera_model_layer(rect,camera_view=CameraViewChoice.STANDARD)
       assert view.stream_type==large.NARROW_ROAD_CAM
       view.model_renderer.render_with_markers.assert_called_once_with(rect, None)
-
-
-def test_large_model_view_draws_the_scene_in_place_of_the_black_fill():
-  view=camera(large)
-  view._ensure_connection=Mock(return_value=True)
-  view.model_renderer=Mock(road_style={})
-  rect=rl.Rectangle(0,0,2160,1080)
-  scene=Mock()
-  phases=[]
-  def phase(name,func,*args,**kwargs):
-    phases.append(name)
-    return func(*args,**kwargs)
-  sm={'selfdriveState':NS(experimentalMode=False),'carState':NS(vEgo=1.)}
-  with patch.object(large,'ui_state',NS(started=True,sm=sm)), \
-       patch.object(large.gui_app,'measure_frame_phase',side_effect=phase), \
-       patch.object(large,'ModelSceneRenderer',return_value=scene) as make, \
-       patch.object(large.CameraView,'_render') as render_camera, patch.object(large.rl,'draw_rectangle_rec') as neutral:
-    view.render_camera_model_layer(rect,camera_view=CameraViewChoice.NONE,model_scene=True)
-    view.render_camera_model_layer(rect,camera_view=CameraViewChoice.NONE,model_scene=True)
-    make.assert_called_once_with()  # created lazily, once
-    assert scene.render.call_count==2 and scene.render.call_args.args==(rect,)
-    assert phases==['model','model']
-    neutral.assert_not_called()
-    render_camera.assert_not_called()
-    view.model_renderer.render_with_markers.assert_not_called()
-    # Plain None keeps the black fill; a selected stream never draws the scene.
-    view.render_camera_model_layer(rect,camera_view=CameraViewChoice.NONE)
-    neutral.assert_called_once_with(rect,large.rl.BLACK)
-    view._update_calibration=Mock()
-    view.render_camera_model_layer(rect,camera_view=CameraViewChoice.STANDARD,model_scene=True)
-    assert scene.render.call_count==2
-    render_camera.assert_called_once()
-  # The StarPort projection camera skips AugmentedRoadView.__init__ and still starts without a scene.
-  assert large.AugmentedRoadView._model_scene_renderer is None

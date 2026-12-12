@@ -1,8 +1,8 @@
 """Onroad UI code must not slice capnp message lists directly.
 
 pycapnp lists support indexing and iteration but not slices: `model.laneLines[:4]` raises
-"TypeError: an integer is required" on the device, which crashed the ui process every
-frame of the Model view. Copy the list first: `list(model.laneLines)[:4]`.
+"TypeError: an integer is required" on the device and crashes the ui process every
+frame. Copy the list first: `list(model.laneLines)[:4]`.
 """
 import ast
 from pathlib import Path
@@ -29,7 +29,7 @@ def _message_slices(path):
 
 
 def test_files_found():
-  assert any(p.name == "model_scene_renderer.py" for p in FILES)
+  assert any(p.name == "model_renderer.py" for p in FILES)
 
 
 def test_no_direct_slices_of_message_lists():
