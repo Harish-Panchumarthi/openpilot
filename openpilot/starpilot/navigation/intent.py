@@ -13,6 +13,8 @@ SERVICE = 'starpilotNavigation'
 MAX_AGE_NS = 2_500_000_000
 NAVIGATION_BRAKE_MAGNITUDE = 1.0
 TARGET_MPH = {'uturn': 5., 'sharpLeft': 10., 'sharpRight': 10., 'left': 14., 'right': 14.}
+# Full intersection turns. 'end of road' is Mapbox's left/right at a T-junction.
+TURN_KINDS = frozenset(('turn', 'end of road'))
 
 
 def current_instruction(sm, now_ns: int):
@@ -51,7 +53,7 @@ def turn_desire(sm, now_ns: int, current_desire, *, supported: bool):
     return current_desire
   cs, cc, instruction = sm['carState'], sm['carControl'], nav.instruction
   if (not cc.latActive or cs.standstill or cs.vEgo >= 14 or not within_turn_window(cs.vEgo, instruction.distanceMeters) or
-      instruction.maneuverType != 'turn'):
+      instruction.maneuverType not in TURN_KINDS):
     return current_desire
   if instruction.maneuverModifier in ('left', 'sharpLeft') and cs.leftBlinker and not cs.rightBlinker and not cs.leftBlindspot:
     return log.Desire.turnLeft
@@ -62,7 +64,7 @@ def turn_desire(sm, now_ns: int, current_desire, *, supported: bool):
 
 def turn_speed(maneuver, min_steer_speed: float, slowdown_percent: int = DEFAULT_SLOWDOWN_PERCENT, *, traveled: float = 0.) -> float | None:
   kind, modifier = maneuver.maneuverType, maneuver.maneuverModifier
-  target = TARGET_MPH.get(modifier) if kind == 'turn' else None
+  target = TARGET_MPH.get(modifier) if kind in TURN_KINDS else None
   if modifier == 'uturn' or 'uturn' in kind or 'u-turn' in kind:
     target = 5.
   elif 'roundabout' in kind or 'rotary' in kind:
@@ -70,7 +72,7 @@ def turn_speed(maneuver, min_steer_speed: float, slowdown_percent: int = DEFAULT
   if target is None or not math.isfinite(maneuver.distanceMeters) or maneuver.distanceMeters < 0:
     return None
   target = max(target * CV.MPH_TO_MS, min_steer_speed)
-  ordinary = kind == 'turn' and modifier in ('left', 'right')
+  ordinary = kind in TURN_KINDS and modifier in ('left', 'right')
   approach_decel, settling_distance = (.75, 20.) if ordinary else (.45, 8.)
   if valid_slowdown_percent(slowdown_percent) and slowdown_percent != DEFAULT_SLOWDOWN_PERCENT:
     # Distance scale is .25 at 0%, 1 at 50%, and 2 at 100%. Keep the
@@ -107,7 +109,7 @@ def matching_turn_signal(sm, now_ns: int, *, supported: bool) -> bool:
   cs, instruction = sm['carState'], nav.instruction
   matching = ((instruction.maneuverModifier in ('left', 'sharpLeft') and cs.leftBlinker and not cs.rightBlinker) or
               (instruction.maneuverModifier in ('right', 'sharpRight') and cs.rightBlinker and not cs.leftBlinker))
-  return bool(instruction.maneuverType == 'turn' and matching and within_turn_window(cs.vEgo, instruction.distanceMeters))
+  return bool(instruction.maneuverType in TURN_KINDS and matching and within_turn_window(cs.vEgo, instruction.distanceMeters))
 
 
 class TurnIntent:
