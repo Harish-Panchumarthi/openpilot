@@ -63,6 +63,7 @@ from openpilot.starpilot.lateral.lane_change_preferences import LiveLaneChangePo
 from openpilot.starpilot.lateral.lane_change_smoothing import LaneChangeSmoother, limit_rate
 from openpilot.starpilot.lateral.auto_lane_change import paired_clocks_ns
 from openpilot.starpilot.lateral.lane_runtime import LaneCenteringHost, runtime_supported as lane_runtime_supported
+from openpilot.starpilot.lateral.keep_right import KeepRightController, KeepRightInput
 from openpilot.starpilot.lateral.live_preferences import LiveSteeringPreferences
 from openpilot.starpilot.lateral.torque_runtime import TorqueHost, runtime_enabled as torque_runtime_enabled
 from openpilot.starpilot.feature_capabilities import lateral_supported
@@ -211,6 +212,7 @@ class Controls:
     self.last_lane_centering_result: LaneCenteringResult | None = None
     self.lane_centering_applied = 0.0
     self.lane_centering_inactive_reason = 'inactive'
+    self.keep_right = KeepRightController()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -729,6 +731,20 @@ class Controls:
       self.last_lane_centering_result = result
       if result.candidate_curvature is not None:
         new_desired_curvature = result.candidate_curvature
+    keep_right = getattr(self, 'keep_right', None)
+    if keep_right is None:
+      keep_right = self.keep_right = KeepRightController()
+    new_desired_curvature = keep_right.update(KeepRightInput(
+      model=model_v2,
+      model_valid=bool(self.sm.all_checks(['modelV2'])),
+      base_curvature=new_desired_curvature,
+      speed_mps=CS.vEgo,
+      lateral_active=bool(CC.latActive),
+      elapsed_seconds=DT_CTRL,
+      turn_signal_active=bool(CS.leftBlinker or CS.rightBlinker),
+      driver_override=bool(CS.steeringPressed),
+      lane_change_active=model_v2.meta.laneChangeState != LaneChangeState.off,
+    ))
     previous_curvature = self.desired_curvature
     turn_now_ns, turn_boot_ns, turn_skew_ns = paired_clocks_ns()
     intersection_turn = self.lane_change_smoother.turn_evidence.observe(
