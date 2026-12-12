@@ -38,3 +38,4 @@ openpilot/starpilot/car/hyundai/tests/test_dashboard_limit_settings.py
 opendbc_repo/opendbc/car/hyundai/tests/test_unverified_dashboard_limit.py
 openpilot/starpilot/car/hyundai/tests/test_rear_belt.py
 openpilot/starpilot/audio/tests/test_voice_alerts.py
+openpilot/selfdrive/ui/tests/test_message_list_slicing.py

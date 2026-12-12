@@ -213,14 +213,14 @@ class ModelSceneRenderer(Widget):
     self._path_v = list(model.velocity.x)
 
     lanes = []
-    for i, line in enumerate(model.laneLines[:4]):
+    for i, line in enumerate(list(model.laneLines)[:4]):
       prev = self._lanes[i][1] if i < len(self._lanes) and not restart else None
       lanes.append((list(line.x), smooth_series(prev, list(line.y), alpha)))
     self._lanes = lanes
     self._lane_probs = list(model.laneLineProbs)[:4]
 
     edges = []
-    for i, edge in enumerate(model.roadEdges[:2]):
+    for i, edge in enumerate(list(model.roadEdges)[:2]):
       prev = self._edges[i][1] if i < len(self._edges) and not restart else None
       edges.append((list(edge.x), smooth_series(prev, list(edge.y), alpha)))
     self._edges = edges
