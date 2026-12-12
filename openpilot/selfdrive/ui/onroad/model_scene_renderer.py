@@ -106,6 +106,7 @@ TRACK_MAX_DISTANCE = 90.0
 TRACK_MAX_COUNT = 12
 EGO_LENGTH, EGO_WIDTH = 4.8, 2.0
 MODEL_SMOOTHING = 0.5        # per model update (20 Hz) blend toward the new lines
+NO_REL_ACCEL = float("nan")  # radarState no longer carries aRel; brake lights follow aLeadK alone
 LEAD_TAU, TRACK_TAU = 0.12, 0.2
 FOG_START, FOG_RANGE, FOG_MAX = 35.0, 85.0, 0.55
 FOG_STEPS = 6
@@ -265,7 +266,7 @@ class ModelSceneRenderer(Widget):
     v_ego = max(car_state.vEgo, 0.0) if car_state is not None else 0.0
     self._odometer = (self._odometer + v_ego * dt) % ((DASH_ON + DASH_OFF) * 100.0)
     radar_state = sm["radarState"] if sm.valid.get("radarState", False) else None
-    lead_one = radar_state.leadOne if radar_state is not None and radar_state.leadOne.status else None
+    lead_one = radar_state.leadOne if radar_state is not None and radar_state.leadOne.present else None
     lead_one_pos = self._lead_smoother.update(("lead", 0), lead_one.dRel, -lead_one.yRel, now) if lead_one is not None else None
 
     stop = None
@@ -514,16 +515,16 @@ class ModelSceneRenderer(Widget):
 
     if radar_state is not None:
       for i, lead in enumerate((radar_state.leadOne, radar_state.leadTwo)):
-        if not lead.status:
+        if not lead.present:
           continue
         exclude.add(int(lead.radarTrackId))
         if i == 0:
           d, y = lead_one_pos
           level = lead_color_level(lead.dRel, v_ego, lead.vRel)
-          items.append((d, y, OTHER_RGB, is_braking(lead.aRel, lead.aLeadK), "lead", (level, lead)))
+          items.append((d, y, OTHER_RGB, is_braking(NO_REL_ACCEL, lead.aLeadK), "lead", (level, lead)))
         else:
           d, y = self._lead_smoother.update(("lead", 1), lead.dRel, -lead.yRel, now)
-          items.append((d, y, OTHER_RGB, is_braking(lead.aRel, lead.aLeadK), "car", None))
+          items.append((d, y, OTHER_RGB, is_braking(NO_REL_ACCEL, lead.aLeadK), "car", None))
 
     if self._fresh(sm, "starpilotRadarState"):
       adjacent = sm["starpilotRadarState"].qualifiedAdjacent
@@ -535,7 +536,7 @@ class ModelSceneRenderer(Widget):
           items.append((d, y, OTHER_RGB, False, "car", None))
 
     if self._fresh(sm, "radarTracks"):
-      raw = ((int(p.trackId), float(p.dRel), float(p.yRel)) for p in sm["radarTracks"].points if p.measured)
+      raw = ((int(p.trackId), float(p.dRel), float(p.yRel)) for p in sm["radarTracks"].points)
       for tid, d_rel, y_rel in nearest_tracks(raw, exclude, TRACK_MAX_COUNT, TRACK_MAX_DISTANCE):
         d, y = self._track_smoother.update(tid, d_rel, -y_rel, now)
         items.append((d, y, TRACK_RGB, False, "track", None))
