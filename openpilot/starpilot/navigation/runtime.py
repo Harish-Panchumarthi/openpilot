@@ -44,7 +44,9 @@ class RouteRuntime:
     self.owner = owner
     if engine is None:
       from openpilot.starpilot.navigation.mapbox_budget import MonthlyBudget
-      engine = MapboxRouteEngine(owner.session, MonthlyBudget('directions', owner.root / 'mapbox-usage'))
+      from openpilot.starpilot.navigation.route_relay import RelayingEngine
+      # Without internet on the comma, the Galaxy page on the phone fetches the directions (route_relay.py).
+      engine = RelayingEngine(MapboxRouteEngine(owner.session, MonthlyBudget('directions', owner.root / 'mapbox-usage')), owner.root)
     self.engine = engine
     self.google_engine = google_engine or GoogleRouteEngine(owner.session, route_budget(owner.google_root),
                                                             essentials_budget(owner.google_root))

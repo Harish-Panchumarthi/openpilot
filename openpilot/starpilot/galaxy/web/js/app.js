@@ -27,6 +27,7 @@ import { DevicePreferencesPage, devicePage } from "./device-preferences.js"
 import { DevicePicker } from "./device-picker.js"
 import { DeviceState } from "./device-state.js"
 import { spawnAmbientStars, pauseStarsOnSlowFirefoxScroll } from "./ambient-stars.js"
+import { startRouteRelay } from "./route-relay.js"
 
 window.addEventListener("beforeinstallprompt", rememberInstallPrompt)
 installDisclosureMotion()
@@ -301,6 +302,8 @@ spawnAmbientStars(galaxyBackground)
 pauseStarsOnSlowFirefoxScroll(galaxyBackground)
 
 startRouter()
+// Fetch directions for the comma over the phone's internet when the comma has none.
+startRouteRelay()
 
 let startupGeneration = 0
 let reconnectTimer = null
