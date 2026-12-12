@@ -389,7 +389,7 @@ def horizon_card(state) -> HorizonCard:
   s = cruise_scale(saved)
   confirming = manual_slc_confirmation(Profile.LARGE, state)
   sign = bool(saved['enabled'] and (displayed_limit_mps(state.speed_limit) is not None or confirming) and
-              (state.appearance.show_speed_limit_sign or state.speed_limit.action_enabled))
+              (state.appearance.show_speed_limit_sign or confirming))  # "Show speed limit signs" off hides it, even with SLC on
   sources = state.customization.get('speedSources') is True
   separate = sources and state.customization.get('speedSourcesCard') is True
   visible = sign or sources
@@ -412,8 +412,10 @@ def large_set_speed_shown(state: OnroadState) -> bool:
 def speed_limit_bounds(profile: Profile, state: OnroadState) -> tuple[float, float, float, float] | None:
   from openpilot.starpilot.ui.unified_speed_presentation import displayed_limit_mps
   confirming = manual_slc_confirmation(profile, state)
+  # "Show speed limit signs" off hides the sign even while SLC controls speed (a head-up display may
+  # already show the limit); an SLC confirmation prompt still appears, since it needs an answer.
   if (displayed_limit_mps(state.speed_limit) is None and not confirming or
-      not state.appearance.show_speed_limit_sign and not state.speed_limit.action_enabled):
+      not state.appearance.show_speed_limit_sign and not confirming):
     return None
   widget = 'speed_limit' if profile == Profile.COMPACT else 'cruise_limits'
   saved = placement(state.customization, profile, widget)

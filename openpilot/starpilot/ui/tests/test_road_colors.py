@@ -244,7 +244,7 @@ def test_compact_disengaged_path_narrows_around_original_center():
 
 
 @pytest.mark.parametrize('status,glow_rgb,core_rgb', [
-  (UIStatus.ENGAGED, tesla_style.BLUE, tesla_style.BLUE_CORE),
+  (UIStatus.ENGAGED, tesla_style.BLUE_GLOW, tesla_style.BLUE_CORE),
   (UIStatus.OVERRIDE, tesla_style.STANDBY, tesla_style.STANDBY),
 ])
 def test_compact_default_path_is_tesla_glow_and_core(monkeypatch, status, glow_rgb, core_rgb):

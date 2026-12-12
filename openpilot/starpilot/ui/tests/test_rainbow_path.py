@@ -73,7 +73,7 @@ class TestRainbowPath(unittest.TestCase):
           renderer._draw_path(sm)
           if module is compact:  # the comma 4 default path is Tesla blue, experimental mode included
             glow = draw.call_args_list[0].kwargs["gradient"].colors[0]
-            self.assertEqual((glow.r, glow.g, glow.b), tesla_style.BLUE)
+            self.assertEqual((glow.r, glow.g, glow.b), tesla_style.BLUE_GLOW)
           else:
             self.assertIs(draw.call_args.kwargs["gradient"], renderer._exp_gradient)
         renderer.road_style = {"pathMode": "rainbow"}

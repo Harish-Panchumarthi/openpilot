@@ -93,6 +93,11 @@ RETURN_FALLBACK_TIME = 15.0  # s; return without having seen the passed vehicle 
 RETURN_TIMEOUT = 90.0  # s; stop watching after this
 
 PROMPT_DURATION = 4.0  # s an advisory stays on screen
+# Held alerts follow conditions that can waver for a frame or two (the stop detector, a lead at the edge
+# of range). A held alert stays at least ALERT_MIN_ON_NS once shown and clears only after its condition
+# has been gone for ALERT_OFF_DELAY_NS, so the banner (and the follow indicator it hides) never blinks.
+ALERT_MIN_ON_NS = 1_500_000_000
+ALERT_OFF_DELAY_NS = 600_000_000
 
 # Factory parking sensors (PAS11 zone display stages: 0 = clear, higher = closer).
 PARKING_ZONE_NAMES = ("Front Left", "Front Center", "Front Right", "Rear Left", "Rear Center", "Rear Right")
@@ -557,6 +562,7 @@ class DriverPrompts:
     self.automatic_turns = False
     self.metric = False
     self.lane_guidance = LaneGuidance()
+    self.steady = {}  # event type -> (first shown ns, last wanted ns, alert)
     self.tune_notice_checked = False
     self.tune_notice_left = 0.0
 
@@ -797,4 +803,21 @@ class DriverPrompts:
                              f"{SHARP_CURVE_EVENT}/warning", SHARP_CURVE_EVENT))
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       return []
-    return alerts
+    return self._steady(alerts, now_ns)
+
+  def _steady(self, alerts: list, now_ns: int) -> list:
+    """Hold each held alert for a minimum time and clear it only after a short quiet period."""
+    wanted = {alert.event_type: alert for alert in alerts if getattr(alert, "event_type", None) in HELD_EVENT_TYPES}
+    for event, alert in wanted.items():
+      previous = self.steady.get(event)
+      first = previous[0] if previous is not None and 0 <= now_ns - previous[1] <= ALERT_OFF_DELAY_NS else now_ns
+      self.steady[event] = (first, now_ns, alert)
+    steady = list(alerts)
+    for event, (first, last, alert) in list(self.steady.items()):
+      if event in wanted:
+        continue
+      if 0 <= now_ns - last <= ALERT_OFF_DELAY_NS or 0 <= now_ns - first <= ALERT_MIN_ON_NS:
+        steady.append(alert)
+      else:
+        del self.steady[event]
+    return steady

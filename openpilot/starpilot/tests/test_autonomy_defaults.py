@@ -61,9 +61,17 @@ class AutonomyDefaultsTests(unittest.TestCase):
     self.assertNotIn(KEY, changed)
     self.assertEqual((self.namespace / KEY).read_bytes(), b"{broken")
 
+  def test_speed_limit_sign_hidden_once(self):
+    self.assertTrue(enrollment.enroll_hidden_speed_limit_sign(self.params, self.storage))
+    self.assertEqual((self.namespace / "ShowSpeedLimits").read_bytes(), b"0")
+    (self.namespace / "ShowSpeedLimits").write_bytes(b"1")  # the driver turns it back on
+    self.assertFalse(enrollment.enroll_hidden_speed_limit_sign(self.params, self.storage))
+    self.assertEqual((self.namespace / "ShowSpeedLimits").read_bytes(), b"1")
+
   def test_manager_enrolls_before_defaults(self):
     manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
     self.assertIn("enroll_autonomy_defaults(params, starpilot_storage_root())", manager)
+    self.assertIn("enroll_hidden_speed_limit_sign(params, starpilot_storage_root())", manager)
 
 
 if __name__ == "__main__":

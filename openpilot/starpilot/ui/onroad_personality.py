@@ -16,7 +16,8 @@ class PersonalityWidget:
     self.fonts = fonts
     self._lead_car = None
     self._distance = []
-    self._alpha_filter = FirstOrderFilter(0.0, 0.05, 1 / gui_app.target_fps)
+    # 0.2 s fade: an alert that covers the indicator briefly dims it instead of flashing it
+    self._alpha_filter = FirstOrderFilter(0.0, 0.2, 1 / gui_app.target_fps)
     self._lead_car_filters = tuple(FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in range(2))
     self._distance_filters = [(FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps),
                                FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)) for _ in range(3)]
