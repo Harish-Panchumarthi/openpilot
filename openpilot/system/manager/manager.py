@@ -61,6 +61,11 @@ def manager_init() -> None:
     enroll_default_sounds(params, starpilot_storage_root())
   except (OSError, ValueError):
     cloudlog.warning('Sound default enrollment interrupted; retrying at next startup')
+  from openpilot.starpilot.lateral.turn_initiation_default import enroll_automatic_turns
+  try:
+    enroll_automatic_turns(params, starpilot_storage_root())
+  except (OSError, ValueError):
+    cloudlog.warning('Turn initiation default enrollment interrupted; retrying at next startup')
   from openpilot.starpilot.connect.provider import activate_at_boot
   try:
     activate_at_boot(params)

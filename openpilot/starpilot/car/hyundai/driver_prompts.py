@@ -30,12 +30,18 @@ then Sharp Curve.
 Navigation: while route guidance has a lane-dependent maneuver (turn, ramp, fork, exit, roundabout,
 arrival) within NAV_MANEUVER_SUPPRESS_M, passing and return-to-right suggestions stay quiet; the driver
 needs to position for the maneuver, not change lanes for speed.
+Route lane guidance (RouteLaneGuidance, default on): before a right turn, exit, ramp or fork with a usable
+lane on that side, "Turn Right in 0.3 mi - Move Right"; the driver's signal starts the automatic lane change.
+Blind spot at turns: "Turn Held" when a signalled automatic turn waits for an occupied blind spot, and an
+urgent "Blind Spot - Check Mirror" when the turn-side blind spot fills with the wheel already turned.
+See navigation/route_prompts.py.
 """
 
 import math
 
 from openpilot.common.constants import CV
 from openpilot.starpilot.lateral.adjacent_lane_evidence import MIN_LANE_CHANGE_WIDTH_M, adjacent_lane_available
+from openpilot.starpilot.navigation.route_prompts import LaneGuidance, blindspot_prompt, guidance_title, turn_side
 from openpilot.starpilot.saved_source import read_saved
 
 PASSING_EVENT = 'passingSuggestion'
@@ -47,12 +53,15 @@ TRAFFIC_STOPPED_EVENT = 'trafficStopped'
 STOP_SIGN_EVENT = 'stopSignAhead'
 MANUAL_STOP_EVENT = 'manualStopAhead'
 REAR_BELT_EVENT = 'rearBeltUnbuckled'  # opt-in (RearSeatBeltAlerts); see rear_belt.py
+ROUTE_LANE_EVENT = 'routeLaneGuidance'
+TURN_HELD_EVENT = 'turnHeldBlindspot'
+TURN_BLINDSPOT_EVENT = 'turnBlindspot'
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
@@ -62,6 +71,9 @@ TRAFFIC_STOPPED_KEY = 'TrafficStoppedAlerts'
 REAR_BELT_KEY = 'RearSeatBeltAlerts'  # default off
 MANUAL_STOP_KEY = 'ManualStopAlerts'  # default on: light ahead while StarPilot is not controlling speed
 STOP_SIGN_KEY = 'StockStopSignAlerts'  # default off: runs the camera stop-sign model on factory cruise
+ROUTE_LANE_KEY = 'RouteLaneGuidance'  # default on: lane positioning prompts during route guidance
+TURN_INITIATION_KEY = 'AutomaticTurnInitiation'
+METRIC_KEY = 'IsMetric'
 PREFERENCE_REFRESH_NS = 1_000_000_000
 MAX_STEP_S = 0.1  # a longer gap between updates is a pause, not elapsed driving
 
@@ -288,6 +300,24 @@ def navigation_maneuver_near(sm, now_ns: int) -> bool:
     return nav_maneuver_near(instruction.maneuverType, instruction.maneuverModifier, instruction.distanceMeters)
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
     return False
+
+
+def navigation_instruction(sm, now_ns: int):
+  """(session key, instruction) of fresh active route guidance, else None."""
+  from openpilot.starpilot.navigation.wire import navigation_state
+  try:
+    stamp = int(sm.logMonoTime[NAV_SERVICE])
+    if not sm.valid[NAV_SERVICE] or not 0 < stamp <= now_ns <= stamp + NAV_MAX_AGE_NS:
+      return None
+    nav = navigation_state(sm[NAV_SERVICE])
+    if nav is None or not nav.enabled or nav.status != 'guiding':
+      return None
+    instruction = nav.instruction
+    key = (str(nav.sessionId), int(nav.startedMonoTime), str(instruction.maneuverType),
+           str(instruction.maneuverModifier), str(instruction.text))
+    return key, instruction
+  except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+    return None
 
 
 def stop_sign_distance_now(confirmed_ns: int, distance_m: float | None, v_ego: float, now_ns: int) -> float | None:
@@ -521,6 +551,10 @@ class DriverPrompts:
     self.stock_stop_sign = None
     self.sharp_curve = SharpCurveWarning()
     self.traffic_stopped = TrafficStoppedWarning()
+    self.route_lane_enabled = True
+    self.automatic_turns = False
+    self.metric = False
+    self.lane_guidance = LaneGuidance()
 
   def _preferences(self, now_ns: int) -> None:
     if now_ns < self.next_refresh_ns:
@@ -542,6 +576,57 @@ class DriverPrompts:
     self.manual_stop_enabled = not manual_ok or manual != b'0'  # default on
     rear, rear_ok = read_saved(self.params, REAR_BELT_KEY, 8)
     self.rear_belt_enabled = rear_ok and rear == b'1'  # default off: opt-in, applies after startup
+    route, route_ok = read_saved(self.params, ROUTE_LANE_KEY, 8)
+    self.route_lane_enabled = not route_ok or route != b'0'  # default on
+    turns, turns_ok = read_saved(self.params, TURN_INITIATION_KEY, 8)
+    self.automatic_turns = turns_ok and turns == b'1'
+    metric, metric_ok = read_saved(self.params, METRIC_KEY, 8)
+    self.metric = metric_ok and metric == b'1'
+
+  def _turn_alerts(self, sm, CS, dt: float, *, engaged: bool, now_ns: int) -> list:
+    """Blind-spot prompts at signalled turns and route lane guidance. Advisory only."""
+    from openpilot.cereal import log
+    from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+    alerts = []
+    lateral_active = bool(engaged and sm.valid['carControl'] and sm['carControl'].latActive)
+    left, right = bool(CS.leftBlinker), bool(CS.rightBlinker)
+    side = turn_side(left, right)
+    word = "Left" if side < 0 else "Right"
+    prompt = blindspot_prompt(
+      lateral_active=lateral_active, automatic_turns=self.automatic_turns, v_ego=float(CS.vEgo),
+      left_blinker=left, right_blinker=right, left_blindspot=bool(CS.leftBlindspot),
+      right_blindspot=bool(CS.rightBlindspot), steering_angle_deg=float(CS.steeringAngleDeg))
+    if prompt == 'during':
+      alert = Alert("Blind Spot - Check Mirror", f"Vehicle on the {word}", AlertStatus.userPrompt, AlertSize.mid,
+                    Priority.MID, VisualAlert.none, AudibleAlert.warningSoft, .2)
+      alert.alert_type, alert.event_type = f"{TURN_BLINDSPOT_EVENT}/warning", TURN_BLINDSPOT_EVENT
+      alerts.append(alert)
+    elif prompt == 'held':
+      alerts.append(_alert("Turn Held", f"Blind Spot Occupied - Check {word}", AlertSize.mid, AudibleAlert.none, .2,
+                           f"{TURN_HELD_EVENT}/warning", TURN_HELD_EVENT))
+
+    route = navigation_instruction(sm, now_ns) if self.route_lane_enabled else None
+    model_ok = sm.valid['modelV2']
+    if route is None or not model_ok:
+      self.lane_guidance.update(dt, enabled=False, key=None, maneuver_type='', maneuver_modifier='',
+                                distance_m=math.nan, v_ego=0.0, lane_open={}, signaling_side=0,
+                                lane_change_active=False)
+      return alerts
+    key, instruction = route
+    model = sm['modelV2']
+    distance = float(instruction.distanceMeters)
+    guide = self.lane_guidance.update(
+      dt, enabled=engaged, key=key, maneuver_type=instruction.maneuverType,
+      maneuver_modifier=instruction.maneuverModifier, distance_m=distance, v_ego=float(CS.vEgo),
+      lane_open={1: adjacent_lane_available(model, 1, MIN_LANE_CHANGE_WIDTH_M),
+                 -1: adjacent_lane_available(model, -1, MIN_LANE_CHANGE_WIDTH_M)},
+      signaling_side=side, lane_change_active=model.meta.laneChangeState != log.LaneChangeState.off)
+    if guide:
+      move = "Right" if guide > 0 else "Left"
+      alerts.append(_alert(guidance_title(instruction.maneuverType, guide, distance, self.metric),
+                           f"Move {move} - Signal {move} to Change Lanes", AlertSize.mid, AudibleAlert.prompt, .2,
+                           f"{ROUTE_LANE_EVENT}/warning", ROUTE_LANE_EVENT))
+    return alerts
 
   def _rear_belt_alert(self, sm, CS, dt: float, now_ns: int):
     """Rear seat belt that was buckled this trip came undone (opt-in; advisory only)."""
@@ -613,6 +698,10 @@ class DriverPrompts:
           # Visual only: the car's own parking sensors already beep.
           alerts.append(_alert("Obstacle Close", ", ".join(parking_close_zones(levels)[:2]), AlertSize.mid,
                                AudibleAlert.none, .2, f"{PARKING_EVENT}/permanent", PARKING_EVENT))
+      try:
+        alerts.extend(self._turn_alerts(sm, CS, dt, engaged=engaged, now_ns=now_ns))
+      except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        pass  # turn prompts are independent of the other prompts
       rear_alert = self._rear_belt_alert(sm, CS, dt, now_ns)
       if rear_alert is not None:
         alerts.append(rear_alert)
