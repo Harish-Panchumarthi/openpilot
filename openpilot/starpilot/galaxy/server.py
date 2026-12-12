@@ -1135,6 +1135,21 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
         else:
           if self.require_session():
             self.json(200, result)
+      elif path == '/api/navigation/relay':
+        if not self.require_session():
+          return
+        from openpilot.starpilot.navigation.route_relay import pending_request
+        try:
+          nav = navigation_owner()
+          settings = nav.read_routing()
+          token = settings['token'] if settings['enabled'] and settings['token'] else None
+          pending = pending_request(nav.root) if token else None
+          result = {'version': 1, 'token': token,
+                    'pending': None if pending is None else {**pending, 'params': {**pending['params'], 'access_token': token}}}
+        except (OSError, ValueError, KeyError, RuntimeError):
+          result = {'version': 1, 'token': None, 'pending': None}
+        if self.require_session():
+          self.json(200, result)
       elif path == '/api/navigation/status':
         if not self.require_session():
           return
@@ -1831,7 +1846,8 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
                       '/api/sounds/preview', '/api/sounds/download', '/api/sounds/cancel', '/api/sounds/delete', '/api/software/action', '/api/drives/ignore',
                       '/api/recordings/delete-videos', '/api/sentry/notifications', '/api/sentry/notifications/photo-test', '/api/sentry/events/delete',
                       '/api/crash-reports/delete',
-                      '/api/navigation/search', '/api/navigation/action', '/api/navigation/offline', '/api/drive-state/action',
+                      '/api/navigation/search', '/api/navigation/action', '/api/navigation/offline', '/api/navigation/relay',
+                      '/api/drive-state/action',
                       '/api/toyota-tools/action', '/api/vehicle-selection/preview', '/api/vehicle-selection/confirm'):
         self.json(405, {'error': 'Method unavailable'})
         return
@@ -1851,7 +1867,8 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
       except ValueError:
         size = -1
       max_size = (256 * 1024 if path == '/api/settings/restore' else 66 * 1024 if path == '/api/settings/flm-backup/preview' else
-                  17408 if path in ('/api/ui/layout', '/api/ui/layout/preview') else 4096)
+                  17408 if path in ('/api/ui/layout', '/api/ui/layout/preview') else
+                  4 * 1024 * 1024 if path == '/api/navigation/relay' else 4096)
       if not 0 < size <= max_size:
         self.json(413, {'error': 'Invalid request size'})
         return
@@ -2192,7 +2209,7 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
           else:
             self.json(401, {'error': 'Sign in to Galaxy'})
         return
-      if path in ('/api/navigation/search', '/api/navigation/action'):
+      if path in ('/api/navigation/search', '/api/navigation/action', '/api/navigation/relay'):
         from openpilot.starpilot.navigation.owner import ConflictError, ValidationError
         identity = self.settings_session()
         if identity is None:
@@ -2201,7 +2218,13 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
         try:
           if type(payload) is not dict:
             raise ValidationError('Invalid navigation request')
-          if path == '/api/navigation/search':
+          if path == '/api/navigation/relay':
+            from openpilot.starpilot.navigation.route_relay import submit_response
+            if set(payload) != {'id', 'response'} or type(payload['id']) is not str:
+              raise ValidationError('Invalid route relay')
+            submit_response(navigation_owner().root, payload['id'], payload['response'])
+            result = {'status': 'accepted'}
+          elif path == '/api/navigation/search':
             if set(payload) not in ({'query'}, {'query', 'searchId', 'clientId'}, {'query', 'searchId', 'clientId', 'autocomplete'}):
               raise ValidationError('Enter a destination to search')
             if 'autocomplete' in payload and payload['autocomplete'] is not True:
@@ -2270,8 +2293,11 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
         except ConflictError as error:
           self.json(409, {'error': str(error)})
         except ValidationError as error:
+          from openpilot.starpilot.navigation.owner import MapServiceUnreachable
           query = getattr(error, 'query', None)
-          self.json(400, {'error': str(error), **({'query': query} if query else {})})
+          # The page can then search and route over the phone's own internet (route_relay.py).
+          self.json(400, {'error': str(error), **({'query': query} if query else {}),
+                          **({'code': 'mapUnreachable'} if isinstance(error, MapServiceUnreachable) else {})})
         except PermissionError as error:
           if self.require_session():
             self.json(409, {'error': str(error)})

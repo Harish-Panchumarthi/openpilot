@@ -10,6 +10,7 @@ import { OfflineRoadMapsPanel } from "./offline-road-maps.js"
 import { GalaxySelect } from "./galaxy-select.js"
 import { reportSave } from "./save-feedback.js"
 import { ChoiceGroup, SourceCompare } from "./navigation-setup.js"
+import { phoneSearch } from "./route-relay.js"
 
 export function searchUuid() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID()
@@ -246,6 +247,16 @@ export class NavigationClient {
       if (!response.ok) {
         // A shared place the comma could not pin down comes back with the search to show instead.
         if (response.status === 400 && body?.action === "share" && typeof payload?.query === "string") { this.refusal = payload; return null }
+        // No internet on the comma: search over the phone's own internet instead.
+        if (response.status === 400 && operation === "search" && payload?.code === "mapUnreachable") {
+          const results = (await phoneSearch(body.query, this.fetcher)).filter(validDestination)
+          if (!this.active || generation !== this.generation) return null
+          this.results = results
+          this.resultsProvider = "mapbox"
+          this.searched = true
+          this.error = ""
+          return { results }
+        }
         throw new Error(payload?.error || "Navigation could not complete this request.")
       }
       this.error = ""

@@ -69,6 +69,10 @@ class ValidationError(ValueError):
   pass
 
 
+class MapServiceUnreachable(ValidationError):
+  """The comma could not reach the map service at all (no internet), as opposed to a refused request."""
+
+
 class ShareQueryError(ValidationError):
   """A shared place the driver has to pick from search results."""
   def __init__(self, message: str, query: str):
@@ -143,6 +147,8 @@ def response_json(session, url: str, params: dict) -> dict:
   except (requests.RequestException, ValueError) as exc:
     if isinstance(exc, ValidationError):
       raise
+    if isinstance(exc, requests.RequestException):
+      raise MapServiceUnreachable('The comma has no internet connection for maps') from None
     raise ValidationError('The map service could not complete this request') from None
 
 

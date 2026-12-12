@@ -216,16 +216,29 @@ class MapboxRouteEngine:
             exclusions: tuple[str, ...] = ()) -> NavigationRoute:
     if self.budget is not None:
       self.budget.spend(enforce=False)  # upstream routing: counted for Setup, never refused
-    url = ('https://api.mapbox.com/directions/v5/mapbox/driving-traffic/' +
-           f'{position[0]},{position[1]};{destination["longitude"]},{destination["latitude"]}')
-    params = {'access_token': token, 'geometries': 'geojson', 'steps': 'true', 'overview': 'full', 'banner_instructions': 'true', 'alternatives': 'true'}
-    if exclusions:
-      params['exclude'] = ','.join(exclusions)
-    if bearing is not None:
-      params['bearings'] = f'{int(bearing % 360)},90;'
-    data = response_json(self.session, url, params)
-    if data.get('code') != 'Ok' or not data.get('routes'):
-      raise ValidationError('No driving route was found')
-    routes = [NavigationRoute(row) for row in data['routes'][:3]]
-    routes[0].alternatives = routes
-    return routes[0]
+    url, params = directions_request(position, destination, bearing, exclusions)
+    return parse_directions(response_json(self.session, url, {'access_token': token, **params}))
+
+
+DIRECTIONS_URL = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'
+
+
+def directions_request(position, destination: dict, bearing: float | None = None, exclusions: tuple[str, ...] = (),
+                       *, alternatives: bool = True) -> tuple[str, dict]:
+  """Mapbox directions URL and parameters, without the access token."""
+  url = DIRECTIONS_URL + f'{position[0]},{position[1]};{destination["longitude"]},{destination["latitude"]}'
+  params = {'geometries': 'geojson', 'steps': 'true', 'overview': 'full', 'banner_instructions': 'true',
+            'alternatives': 'true' if alternatives else 'false'}
+  if exclusions:
+    params['exclude'] = ','.join(exclusions)
+  if bearing is not None:
+    params['bearings'] = f'{int(bearing % 360)},90;'
+  return url, params
+
+
+def parse_directions(data) -> NavigationRoute:
+  if not isinstance(data, dict) or data.get('code') != 'Ok' or not data.get('routes'):
+    raise ValidationError('No driving route was found')
+  routes = [NavigationRoute(row) for row in data['routes'][:3]]
+  routes[0].alternatives = routes
+  return routes[0]
