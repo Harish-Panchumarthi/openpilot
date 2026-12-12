@@ -629,7 +629,8 @@ def test_compact_drag_keeps_animation_state_and_separate_origins():
   hud = CompactHudRenderer(Mock(spec=BitmapFonts, **vars(fonts)), Mock())
   hud._wheel = Mock()
   state = road(document, lateral_active=True, longitudinal_active=True)
-  with patch.object(hud, "_speed_limit_sign"), patch.object(rl, "draw_circle_gradient"), patch.object(rl, "draw_texture_pro") as wheel:
+  with patch.object(hud, "_speed_limit_sign"), patch("openpilot.starpilot.ui.onroad_compact_widgets.draw_max_speed_card"), \
+       patch.object(rl, "draw_texture_pro") as wheel:
     hud.render(state)
     hud.render(state)
     assert foreground_calls(fonts.draw)[-1].args[3:5] == (125, 119)

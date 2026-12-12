@@ -7,6 +7,7 @@ from openpilot.starpilot.ui.path_markers import PathMarkers, valid_lead_numbers
 from openpilot.starpilot.ui.rainbow_path import RainbowPath
 from openpilot.starpilot.ui.road_colors import lane_color, path_mode, solid_gradient
 from openpilot.starpilot.ui.onroad_customization import ROAD_COLORS
+from openpilot.starpilot.ui import tesla_style
 from openpilot.starpilot.lateral.lane_feedback import BLUE, direction as lane_centering_direction
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
@@ -26,23 +27,14 @@ CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
 MAX_DRAW_DISTANCE = 100.0
 
-THROTTLE_COLORS = [
-  rl.Color(13, 248, 122, 102),   # HSLF(148/360, 0.94, 0.51, 0.4)
-  rl.Color(114, 255, 92, 89),    # HSLF(112/360, 1.0, 0.68, 0.35)
-  rl.Color(114, 255, 92, 0),     # HSLF(112/360, 1.0, 0.68, 0.0)
-]
 
-NO_THROTTLE_COLORS = [
-  rl.Color(242, 242, 242, 102), # HSLF(148/360, 0.0, 0.95, 0.4)
-  rl.Color(242, 242, 242, 89),  # HSLF(112/360, 0.0, 0.95, 0.35)
-  rl.Color(242, 242, 242, 0),   # HSLF(112/360, 0.0, 0.95, 0.0)
-]
+def _color(rgba) -> rl.Color:
+  return rl.Color(*rgba)
 
-LANE_LINE_COLORS = {
-  UIStatus.DISENGAGED: rl.Color(200, 200, 200, 255),
-  UIStatus.OVERRIDE: rl.Color(255, 255, 255, 255),
-  UIStatus.ENGAGED: rl.Color(0, 255, 64, 255),
-}
+
+def _tesla_gradient(colors) -> Gradient:
+  return Gradient(start=(0.0, 1.0), end=(0.0, 0.0), colors=[_color(c) for c in colors],
+                  stops=list(tesla_style.PATH_STOPS))
 
 
 class ModelRenderer(PathMarkers, ModelGeometry, Widget):
@@ -53,10 +45,6 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
     super().__init__()
     self._longitudinal_control = False
     self._experimental_mode = False
-    self._blend_filter = FirstOrderFilter(1.0, 0.25, 1 / gui_app.target_fps)
-    self._prev_allow_throttle = True
-    self._default_path_gradient = None
-    self._default_path_blend_factor = None
     self._lane_line_probs = np.zeros(4, dtype=np.float32)
     self._lane_centering_direction = 0
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
@@ -175,7 +163,7 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
     if not available:
       self._disengaged_path_alpha.x = 0.0
       return
-    alpha = round(128 * self._disengaged_path_alpha.update(True))
+    alpha = round(tesla_style.STANDBY_PATH_ALPHA[0] * self._disengaged_path_alpha.update(True))
     path = self._path.projected_points
     if alpha <= 1 or len(path) < 4 or len(path) % 2 or not np.isfinite(path).all():
       return
@@ -184,7 +172,7 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
     inner_left = .95 * left + .05 * right[::-1]
     inner_right = .95 * right + .05 * left[::-1]
     points = np.vstack((inner_left, inner_right)) + np.array(self._draw_offset(), dtype=np.float32)
-    draw_polygon(self._rect, points, rl.Color(0, 0, 0, alpha))
+    draw_polygon(self._rect, points, _color((*tesla_style.STANDBY, alpha)))
 
   def _update_model(self, lead, path_x_array, *, update_lane_geometry: bool = True):
     """Update model visualization data based on model message"""
@@ -278,37 +266,27 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
 
 
   def _get_ll_color(self, prob: float, adjacent: bool, left: bool):
-    alpha = 0.0 if prob < 0.0 else 0.7 if prob > 0.7 else prob
-    if adjacent:
-      _base_color = LANE_LINE_COLORS.get(self._visual_status(), LANE_LINE_COLORS[UIStatus.DISENGAGED])
-      color = rl.Color(_base_color.r, _base_color.g, _base_color.b, int(alpha * 255))
-      color = lane_color(getattr(self, "road_style", {}), True, color, prob)
-
-      # turn adjacent lls orange if torque is high
-      torque = self._torque_filter.x
-      high_torque = abs(torque) > 0.6
-      if high_torque and (left == (torque > 0)):
-        color = blend_colors(
-          color,
-          rl.Color(255, 115, 0, int(alpha * 255)),  # orange
-          np.interp(abs(torque), [0.6, 0.8], [0.0, 1.0])
-        )
-    else:
-      color = rl.Color(255, 255, 255, int(alpha * 255))
-      color = lane_color(getattr(self, "road_style", {}), False, color, prob)
-
-    if self._visual_status() == UIStatus.DISENGAGED:
-      color = rl.Color(0, 0, 0, int(alpha * 255))
-
+    """Tesla style: your lane's lines blue while engaged, other lines white, all grey otherwise.
+    Saved custom lane or edge colours win while active; high torque still turns your lane's line orange."""
+    status = self._visual_status()
+    color = _color(tesla_style.lane_rgba(prob, adjacent, status == UIStatus.ENGAGED))
+    if status == UIStatus.DISENGAGED:
+      return color
+    color = lane_color(getattr(self, "road_style", {}), adjacent, color, prob)
+    torque = self._torque_filter.x
+    if adjacent and abs(torque) > 0.6 and left == (torque > 0):
+      color = blend_colors(color, rl.Color(*tesla_style.WARNING, color.a), np.interp(abs(torque), [0.6, 0.8], [0.0, 1.0]))
     return color
 
   def _draw_lane_lines(self):
-    """Draw lane lines and road edges. Two closest lines should be green (lane line or road edges)."""
+    """Draw lane lines and road edges; the two lines of your lane (lane line or road edge) are highlighted."""
     offset = np.array([self._rect.x, self._rect.y], dtype=np.float32) if self._rect.x or self._rect.y else None
     self._lane_centering_direction = lane_centering_direction(ui_state.sm, ui_state.display_time_ns(), ui_state.started_frame)
     if not getattr(self, '_paint', True):
       return
 
+    # Faint glow on your lane's lines, only for the default Tesla colours.
+    tesla_glow = self._visual_status() == UIStatus.ENGAGED and "pathEdge" not in getattr(self, "road_style", {})
     for i, lane_line in enumerate(self._lane_lines):
       if lane_line.projected_points.size == 0:
         continue
@@ -317,6 +295,8 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
       if (i == 1 and self._lane_centering_direction < 0) or (i == 2 and self._lane_centering_direction > 0):
         color = rl.Color(*BLUE, int(np.clip(self._lane_line_probs[i], 0.0, 0.7) * 255))
       points = lane_line.projected_points
+      if i in (1, 2) and tesla_glow:
+        self._draw_lane_glow(points, color, offset)
       draw_polygon(self._rect, points if offset is None else points + offset, color)
 
     for i, road_edge in enumerate(self._road_edges):
@@ -328,16 +308,33 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
       points = road_edge.projected_points
       draw_polygon(self._rect, points if offset is None else points + offset, color)
 
+  def _draw_lane_glow(self, points: np.ndarray, color: rl.Color, offset) -> None:
+    glow = tesla_style.scale_ribbon(points, tesla_style.LANE_GLOW_SCALE)
+    if glow is None:
+      return
+    r, g, b, a = tesla_style.glow_rgba((color.r, color.g, color.b, color.a))
+    if a > 0:
+      draw_polygon(self._rect, glow if offset is None else glow + offset, rl.Color(r, g, b, a))
+
+  def _draw_tesla_path(self, path_pts: np.ndarray) -> None:
+    """Soft wide glow plus a brighter narrow core; blue while engaged, grey while overriding."""
+    engaged = self._visual_status() == UIStatus.ENGAGED
+    cache = getattr(self, "_tesla_gradients", None)
+    if cache is None:
+      cache = self._tesla_gradients = {}
+    if engaged not in cache:
+      glow, core = tesla_style.path_colors(engaged)
+      cache[engaged] = (_tesla_gradient(glow), _tesla_gradient(core))
+    glow_gradient, core_gradient = cache[engaged]
+    draw_polygon(self._rect, path_pts, gradient=glow_gradient)
+    core = tesla_style.scale_ribbon(path_pts, tesla_style.PATH_CORE_SHARE)
+    if core is not None:
+      draw_polygon(self._rect, core, gradient=core_gradient)
+
   def _draw_path(self, sm):
     """Draw path with dynamic coloring based on mode and throttle state."""
     if not self._path.projected_points.size:
       return
-
-    replay = getattr(ui_state, 'replay_clock', None) is not None
-    plan_known = not replay or (sm.seen['longitudinalPlan'] and sm.valid['longitudinalPlan'] and sm.alive['longitudinalPlan'])
-    if plan_known:
-      allow_throttle = sm['longitudinalPlan'].allowThrottle or not self._longitudinal_control
-      self._blend_filter.update(int(allow_throttle))
 
     now_ns = ui_state.display_time_ns()
     style = getattr(self, "road_style", {})
@@ -360,35 +357,8 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
       draw_polygon(self._rect, path_pts, gradient=solid_gradient(style.get("path", ROAD_COLORS["path"])))
       return
 
-    if not self._experimental_mode and not plan_known:
-      draw_polygon(self._rect, self._path.projected_points, rl.Color(255, 255, 255, 30))
-      return
-
-    if self._experimental_mode:
-      # Draw with acceleration coloring
-      if self._visual_status() == UIStatus.DISENGAGED:
-        draw_polygon(self._rect, path_pts, rl.Color(0, 0, 0, 90))
-      elif len(self._exp_gradient.colors) > 1:
-        draw_polygon(self._rect, path_pts, gradient=self._exp_gradient)
-      else:
-        draw_polygon(self._rect, path_pts, rl.Color(255, 255, 255, 30))
-    else:
-      # Blend throttle/no throttle colors based on transition
-      blend_factor = round(self._blend_filter.x * 100) / 100
-      if blend_factor != getattr(self, "_default_path_blend_factor", None):
-        self._default_path_gradient = Gradient(
-          start=(0.0, 1.0),  # Bottom of path
-          end=(0.0, 0.0),  # Top of path
-          colors=self._blend_colors(NO_THROTTLE_COLORS, THROTTLE_COLORS, blend_factor),
-          stops=[0.0, 0.5, 1.0],
-        )
-        self._default_path_blend_factor = blend_factor
-      gradient = self._default_path_gradient
-
-      if self._visual_status() == UIStatus.DISENGAGED:
-        draw_polygon(self._rect, path_pts, rl.Color(0, 0, 0, 90))
-      else:
-        draw_polygon(self._rect, path_pts, gradient=gradient)
+    # Default path: Tesla style; saved solid and rainbow paths are drawn above.
+    self._draw_tesla_path(path_pts)
 
   @staticmethod
   def _get_path_length_idx(pos_x_array: np.ndarray, path_height: float) -> int:

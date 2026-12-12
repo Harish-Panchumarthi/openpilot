@@ -209,7 +209,7 @@ class TestOnroadAxes(unittest.TestCase):
         compact = CompactHudRenderer(fonts, Path("/unused"))
         compact._wheel = rl.Texture()
         with patch.object(compact, "prepare"), patch("openpilot.starpilot.ui.onroad_compact_widgets.rl.draw_texture_pro"), \
-             patch("openpilot.starpilot.ui.onroad_compact_widgets.rl.draw_circle_gradient"):
+             patch("openpilot.starpilot.ui.onroad_compact_widgets.draw_max_speed_card"):
           compact.render(state)
           compact.render(replace(state, observed_ns=state.observed_ns + 20_000_000))
         self.assertEqual(compact._wheel_alpha.x > 0, lateral)
@@ -791,7 +791,7 @@ class TestOnroadAxes(unittest.TestCase):
     self.assertEqual(rgba(hlabel.call_args_list[0].args[-1]), (255, 255, 255, 255))
     fonts.profile = Profile.COMPACT
     compact = CompactHudRenderer(fonts, Path("/unused"))
-    with patch("openpilot.starpilot.ui.onroad_compact_widgets.rl.draw_circle_gradient"):
+    with patch("openpilot.starpilot.ui.onroad_compact_widgets.draw_max_speed_card"):
       compact.render(state)
       compact.render(replace(state, observed_ns=state.observed_ns + 20_000_000))
     self.assertGreater(compact._set_speed_alpha.x, 0)
@@ -823,7 +823,7 @@ class TestOnroadAxes(unittest.TestCase):
     fonts.horizontal_ink.return_value = (0, 20)
     compact._wheel = rl.Texture()
     with patch.object(compact, "prepare"), patch("openpilot.starpilot.ui.onroad_compact_widgets.rl.draw_texture_pro"), \
-         patch("openpilot.starpilot.ui.onroad_compact_widgets.rl.draw_circle_gradient"):
+         patch("openpilot.starpilot.ui.onroad_compact_widgets.draw_max_speed_card"):
       compact.render(active)
       compact.render(replace(active, observed_ns=active.observed_ns + 20_000_000))
       self.assertGreater(compact._wheel_alpha.x, 0)

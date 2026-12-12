@@ -14,6 +14,7 @@ from openpilot.starpilot.ui.onroad_cem_gauge import COLOR_FORCE_STOP
 from openpilot.starpilot.ui.onroad_conditional import stop_active
 from openpilot.starpilot.ui.raylib import rl
 from openpilot.starpilot.ui.road_colors import lead_marker_color
+from openpilot.starpilot.ui import tesla_style
 from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, gui_app
 from openpilot.system.ui.lib.shader_polygon import draw_polygon
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -301,7 +302,10 @@ class PathMarkers:
       return
     alpha = lead.fade_filter.x
     color = lead_marker_color(self.road_style, alpha)
-    draw_polygon(self._rect, lead.strip, color if color is not None else rl.Color(255, 255, 255, int(255 * alpha)))
+    if color is None:  # Tesla style: blue while engaged, white otherwise
+      rgb = tesla_style.BLUE_CORE if self._visual_status() == UIStatus.ENGAGED else (255, 255, 255)
+      color = rl.Color(*rgb, int(255 * alpha))
+    draw_polygon(self._rect, lead.strip, color)
     markers = self._marker_input()
     text = format_lead_info(lead.info, markers.info_mode, markers.metric) if lead.info is not None else ""
     if text:
@@ -329,10 +333,12 @@ class PathMarkers:
     if y + height > rect.y + rect.height - gap or (avoid is not None and rl.check_collision_recs(
         rl.Rectangle(center - width / 2, y, width, height), avoid)):
       y = line.y - gap - height
-    a, o = int(255 * alpha), max(1, round(size / 30))  # outline grows with the text so it holds over bright road
+    a = int(255 * alpha)
+    # A dark rounded pill keeps the text readable over bright road without an outline.
+    pad_x, pad_y = max(4.0, size * 0.3), max(2.0, size * 0.08)
+    pill = rl.Rectangle(center - width / 2 - pad_x, y - pad_y, width + 2 * pad_x, height + 2 * pad_y)
+    rl.draw_rectangle_rounded(pill, 0.5, 8, rl.Color(10, 12, 16, int(a * 0.62)))
     for label, label_size, label_width in lines:
       x = center - label_width / 2
-      for dx, dy in ((-o, -o), (0, -o), (o, -o), (-o, 0), (o, 0), (-o, o), (0, o), (o, o)):
-        rl.draw_text_ex(font, label, rl.Vector2(x + dx, y + dy), label_size, 0, rl.Color(0, 0, 0, a))
       rl.draw_text_ex(font, label, rl.Vector2(x, y), label_size, 0, rl.Color(255, 255, 255, a))
       y += label_size * FONT_SCALE

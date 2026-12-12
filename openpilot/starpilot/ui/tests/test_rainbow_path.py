@@ -9,7 +9,7 @@ from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.selfdrive.ui.mici.onroad import model_renderer as compact
 from openpilot.selfdrive.ui.onroad import model_renderer as large
-from openpilot.starpilot.ui import path_markers
+from openpilot.starpilot.ui import path_markers, tesla_style
 from openpilot.starpilot.ui.rainbow_path import RainbowPath
 from openpilot.system.ui.lib.shader_polygon import Gradient
 
@@ -71,7 +71,11 @@ class TestRainbowPath(unittest.TestCase):
              patch.object(ui, "display_time_ns", return_value=1_000_000_000), \
              patch.object(module, "draw_polygon") as draw:
           renderer._draw_path(sm)
-          self.assertIs(draw.call_args.kwargs["gradient"], renderer._exp_gradient)
+          if module is compact:  # the comma 4 default path is Tesla blue, experimental mode included
+            glow = draw.call_args_list[0].kwargs["gradient"].colors[0]
+            self.assertEqual((glow.r, glow.g, glow.b), tesla_style.BLUE)
+          else:
+            self.assertIs(draw.call_args.kwargs["gradient"], renderer._exp_gradient)
         renderer.road_style = {"pathMode": "rainbow"}
         with patch.object(module, "ui_state", ui), patch.object(path_markers, "ui_state", ui), \
              patch.object(ui, "display_time_ns", return_value=2_000_000_000), \

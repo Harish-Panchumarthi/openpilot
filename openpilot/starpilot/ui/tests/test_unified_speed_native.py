@@ -533,7 +533,7 @@ def test_compact_max_restores_dinish_number_label_position_and_gradient(drawing)
   number, label = (call.args for call in foreground_calls(font.draw))
   assert number[2:5] == (112, 23, 2)
   assert label[2:5] == (36, 31, 115)
-  drawing['draw_circle_gradient'].assert_called()
+  drawing['draw_rectangle_rounded'].assert_called()  # the MAX card
 
 
 @pytest.mark.parametrize('metric', [False, True])
@@ -545,7 +545,7 @@ def test_compact_unset_max_stays_hidden(metric, engaged, drawing):
   hud.render_max_speed(current)
   hud.render_max_speed(replace(current, observed_ns=current.observed_ns + 20_000_000))
   font.draw.assert_not_called()
-  drawing['draw_circle_gradient'].assert_not_called()
+  drawing['draw_rectangle_rounded'].assert_not_called()
 
 
 @pytest.mark.parametrize('profile', list(Profile))
