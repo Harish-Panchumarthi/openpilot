@@ -5,8 +5,6 @@
 # fails if a listed path does not exist.
 
 # UI model scene
-openpilot/selfdrive/ui/tests/test_model_scene_geometry.py
-openpilot/selfdrive/ui/mici/tests/test_model_scene_view.py
 
 # Longitudinal stops
 openpilot/starpilot/longitudinal/tests/test_missed_stop.py
@@ -39,4 +37,3 @@ opendbc_repo/opendbc/car/hyundai/tests/test_unverified_dashboard_limit.py
 openpilot/starpilot/car/hyundai/tests/test_rear_belt.py
 openpilot/starpilot/audio/tests/test_voice_alerts.py
 openpilot/selfdrive/ui/tests/test_message_list_slicing.py
-openpilot/selfdrive/ui/tests/test_model_scene_fields.py

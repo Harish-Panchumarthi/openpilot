@@ -12,7 +12,6 @@ from openpilot.selfdrive.ui.mici.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
-from openpilot.selfdrive.ui.onroad.model_scene_renderer import ModelSceneRenderer
 from openpilot.starpilot.ui.path_markers import PathMarkerInput
 from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel, PANEL_WIDTH
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
@@ -254,12 +253,10 @@ class AugmentedRoadView(CameraView):
                                           alignment=TextAlignment.LEFT)
 
     self._fade_texture = gui_app.texture("icons_mici/onroad/onroad_fade.png")
-    self._model_scene_renderer: ModelSceneRenderer | None = None
 
   def render_camera_model_layer(self, rect: rl.Rectangle, *, camera_view: int = CAMERA_VIEW_AUTO,
                                 reverse_driver: bool = False, markers: PathMarkerInput | None = None,
-                                road_style: dict | None = None, paint: bool = True, poll_camera: bool = True,
-                                model_scene: bool = False) -> None:
+                                road_style: dict | None = None, paint: bool = True, poll_camera: bool = True) -> None:
     """Draw the existing calibrated camera/model without stock HUD or alert."""
     if not ui_state.started and ui_state.replay_clock is None:
       return
@@ -267,12 +264,7 @@ class AugmentedRoadView(CameraView):
       self._ensure_connection()
     target = self._switch_stream_if_needed(ui_state.sm, camera_view, reverse_driver)
     if target is None:
-      if paint and model_scene:
-        # Model view: a bird's-eye scene from model + radar outputs replaces the black fill.
-        if self._model_scene_renderer is None:
-          self._model_scene_renderer = ModelSceneRenderer()
-        gui_app.measure_frame_phase("model", self._model_scene_renderer.render, rect)
-      elif paint:
+      if paint:
         rl.draw_rectangle_rec(rect, rl.BLACK)
       return
     driver_transition = DRIVER_CAM in (self.stream_type, target, self._target_stream_type)

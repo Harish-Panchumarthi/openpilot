@@ -44,14 +44,14 @@ class AppearanceOwner:
     if profile == Profile.COMPACT and include_large:
       keys = ("DeveloperSidebar", *keys)
     rows = []
-    # Camera View is one shared saved choice that both screens follow onroad (Model included), so both list it.
-    saved_camera = read_camera_view(self.params)
-    camera_valid = saved_camera.value is not None and saved_camera.readable
-    rows.append(FeatureRow("CameraView", "Camera View",
-                           CAMERA_LABELS[saved_camera.value] if camera_valid else "Invalid saved choice",
-                           source=saved_camera.raw, choices=CAMERA_LABELS, available=parked and saved_camera.readable,
-                           reason="" if camera_valid else "Saved choice cannot be read" if not saved_camera.readable else "Choose Standard to repair",
-                           repair_value="Standard" if saved_camera.readable and not camera_valid else ""))
+    if profile == Profile.COMPACT:
+      saved_camera = read_camera_view(self.params)
+      camera_valid = saved_camera.value is not None and saved_camera.readable
+      rows.append(FeatureRow("CameraView", "Camera View",
+                             CAMERA_LABELS[saved_camera.value] if camera_valid else "Invalid saved choice",
+                             source=saved_camera.raw, choices=CAMERA_LABELS, available=parked and saved_camera.readable,
+                             reason="" if camera_valid else "Saved choice cannot be read" if not saved_camera.readable else "Choose Standard to repair",
+                             repair_value="Standard" if saved_camera.readable and not camera_valid else ""))
     for key in keys:
       if key == "ShowBrakeStatus":
         saved, pedals = read_visibility(self.params, key), read_visibility(self.params, "PedalsOnUI")

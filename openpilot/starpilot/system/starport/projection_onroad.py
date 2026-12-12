@@ -287,8 +287,7 @@ class ProjectionOnroad:
     # The car screen's own lead choices; without them the markers stay off rather than following the comma.
     self.camera.render_camera_model_layer(rect, camera_view=state.appearance.camera_view,
                                           reverse_driver=state.reverse_driver_camera,
-                                          road_style=state.customization['roadColors']['large'], markers=path_markers(state),
-                                          model_scene=state.appearance.model_scene)
+                                          road_style=state.customization['roadColors']['large'], markers=path_markers(state))
     # The camera can switch narrow/wide while rendering. Pace the stream actually
     # drawn, not the previous selection (whose next frame may arrive later).
     self.camera_stream = self.camera.stream_type

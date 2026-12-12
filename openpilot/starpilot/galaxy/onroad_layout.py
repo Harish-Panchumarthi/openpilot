@@ -20,7 +20,7 @@ DISPLAY_GROUPS = {
   "DeveloperSidebar": "Big layout",
   "ShowBrakeStatus": "widget", "StockConfidenceBallWidget": "widget",
   "HideLeadMarker": "Lead car", "LeadInfo": "Lead car",
-  "CameraView": "Camera", "DriverCamera": "Camera (Small layout)",
+  "CameraView": "Camera (Small layout)", "DriverCamera": "Camera (Small layout)",
   "HidePersonalityAlerts": "Alerts and borders", "SignalMetrics": "Alerts and borders", "BlindSpotMetrics": "Alerts and borders",
 }
 
