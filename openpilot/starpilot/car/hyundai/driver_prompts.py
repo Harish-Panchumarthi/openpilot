@@ -56,9 +56,11 @@ REAR_BELT_EVENT = 'rearBeltUnbuckled'  # opt-in (RearSeatBeltAlerts); see rear_b
 ROUTE_LANE_EVENT = 'routeLaneGuidance'
 TURN_HELD_EVENT = 'turnHeldBlindspot'
 TURN_BLINDSPOT_EVENT = 'turnBlindspot'
+TUNE_UPDATED_EVENT = 'steeringTuneUpdated'  # Auto Learn auto-applied a repeated finding while parked
+TUNE_NOTICE_S = 6.0
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
@@ -555,6 +557,8 @@ class DriverPrompts:
     self.automatic_turns = False
     self.metric = False
     self.lane_guidance = LaneGuidance()
+    self.tune_notice_checked = False
+    self.tune_notice_left = 0.0
 
   def _preferences(self, now_ns: int) -> None:
     if now_ns < self.next_refresh_ns:
@@ -582,6 +586,25 @@ class DriverPrompts:
     self.automatic_turns = turns_ok and turns == b'1'
     metric, metric_ok = read_saved(self.params, METRIC_KEY, 8)
     self.metric = metric_ok and metric == b'1'
+
+  def _tune_notice(self, dt: float, engaged: bool):
+    """Once per drive, after the first engagement: Auto Learn changed the steering tune while parked."""
+    from openpilot.selfdrive.selfdrived.events import AlertSize, AudibleAlert
+    if engaged and not self.tune_notice_checked:
+      self.tune_notice_checked = True
+      from openpilot.starpilot.galaxy.flm_auto_apply import take_notice
+      from openpilot.starpilot.storage import starpilot_storage_root
+      try:
+        storage = starpilot_storage_root()
+      except (OSError, ValueError):
+        storage = None
+      if storage is not None and take_notice(storage) is not None:
+        self.tune_notice_left = TUNE_NOTICE_S
+    if self.tune_notice_left <= 0.0:
+      return None
+    self.tune_notice_left -= dt
+    return _alert("Steering Tune Updated", "Auto Learn applied a repeated finding - Undo in Galaxy", AlertSize.mid,
+                  AudibleAlert.none, .2, f"{TUNE_UPDATED_EVENT}/warning", TUNE_UPDATED_EVENT)
 
   def _turn_alerts(self, sm, CS, dt: float, *, engaged: bool, now_ns: int) -> list:
     """Blind-spot prompts at signalled turns and route lane guidance. Advisory only."""
@@ -702,6 +725,12 @@ class DriverPrompts:
         alerts.extend(self._turn_alerts(sm, CS, dt, engaged=engaged, now_ns=now_ns))
       except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         pass  # turn prompts are independent of the other prompts
+      try:
+        notice = self._tune_notice(dt, engaged)
+      except (AttributeError, KeyError, TypeError, ValueError, OSError):
+        notice = None
+      if notice is not None:
+        alerts.append(notice)
       rear_alert = self._rear_belt_alert(sm, CS, dt, now_ns)
       if rear_alert is not None:
         alerts.append(rear_alert)
