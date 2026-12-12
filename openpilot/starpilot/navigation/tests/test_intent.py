@@ -287,3 +287,22 @@ def test_native_navigation_approach_has_braking_capacity_without_changing_cruise
           assert planner.a_cruise >= -max(1., {'sport': 2.4, 'standard': 1.2}.get(response, 0.))
         else:
           assert cruise.call_args.kwargs['base_brake_floor'] == -{None: .5, 'eco': .6, 'standard': 1.2, 'sport': 2.4}[response]
+
+
+@pytest.mark.parametrize('modifier,mph,desire', [('left', 14, log.Desire.turnLeft), ('right', 14, log.Desire.turnRight),
+                                                 ('sharpRight', 10, log.Desire.turnRight)])
+def test_end_of_road_is_a_full_turn(sm, modifier, mph, desire):
+  # Mapbox reports the left/right at a T-junction as "end of road", not "turn".
+  maneuver = NS(maneuverType='end of road', maneuverModifier=modifier, distanceMeters=8.)
+  assert turn_speed(maneuver, 0.) == pytest.approx(mph * CV.MPH_TO_MS)
+  nav = sm['starpilotNavigation'].navigation
+  nav.instruction.maneuverType, nav.instruction.maneuverModifier = 'end of road', modifier
+  left = desire == log.Desire.turnLeft
+  sm['carState'].leftBlinker, sm['carState'].rightBlinker = left, not left
+  assert turn_desire(sm, NOW, log.Desire.none, supported=True) == desire
+  setattr(sm['carState'], 'leftBlindspot' if left else 'rightBlindspot', True)
+  assert turn_desire(sm, NOW, log.Desire.none, supported=True) == log.Desire.none
+
+
+def test_end_of_road_straight_is_not_a_turn():
+  assert turn_speed(NS(maneuverType='end of road', maneuverModifier='straight', distanceMeters=8.), 0.) is None
