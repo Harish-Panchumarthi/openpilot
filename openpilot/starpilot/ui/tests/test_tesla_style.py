@@ -9,7 +9,7 @@ RIBBON = np.array([[0, 240], [40, 100], [60, 100], [100, 240]], dtype=np.float32
 
 def test_engaged_path_is_blue_and_fades_to_nothing_at_the_far_end():
   glow, core = ts.path_colors(engaged=True)
-  assert [c[:3] for c in glow] == [ts.BLUE] * 3 and [c[:3] for c in core] == [ts.BLUE_CORE] * 3
+  assert [c[:3] for c in glow] == [ts.BLUE_GLOW] * 3 and [c[:3] for c in core] == [ts.BLUE_CORE] * 3
   assert glow[0][3] > glow[1][3] > glow[2][3] == 0
   assert core[0][3] > glow[0][3], 'the core is brighter than the glow'
   assert len(glow) == len(core) == len(ts.PATH_STOPS)
@@ -60,3 +60,8 @@ def test_scale_ribbon_keeps_the_centre_line_and_scales_the_width(scale):
                                     np.array([[0, 0], [1, np.nan], [2, 0], [3, 0]], dtype=np.float32)])
 def test_scale_ribbon_rejects_anything_that_is_not_a_ribbon(points):
   assert ts.scale_ribbon(points, 2.0) is None
+
+
+def test_daylight_blue_is_3b82f6():
+  assert ts.BLUE == (0x3b, 0x82, 0xf6)
+  assert ts.BLUE_CORE == ts.BLUE

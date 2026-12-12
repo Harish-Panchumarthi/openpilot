@@ -155,7 +155,7 @@ def test_aol_lane_and_path_colors_do_not_use_disengaged_black(monkeypatch):
     assert (color.r, color.g, color.b) == tesla_style.BLUE, 'Always On Lateral counts as engaged'
     renderer._draw_path({'longitudinalPlan': NS(allowThrottle=True)})
     glow = polygon.call_args_list[0].kwargs['gradient'].colors[0]
-    assert (glow.r, glow.g, glow.b) == tesla_style.BLUE
+    assert (glow.r, glow.g, glow.b) == tesla_style.BLUE_GLOW
 
 
 def test_accepted_reasons_dispatch_original_compact_icons():

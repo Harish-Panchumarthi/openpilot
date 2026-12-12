@@ -69,3 +69,34 @@ def enroll_autonomy_defaults(params, storage) -> tuple[str, ...]:
       changed.append(LANE_CHANGE_KEY)
     _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "changed": changed}))
     return tuple(changed)
+
+
+SIGN_MARKER_DIR = "speed-limit-sign-off-once"
+SIGN_KEY = "ShowSpeedLimits"
+
+
+def enroll_hidden_speed_limit_sign(params, storage) -> bool:
+  """Hide the speed-limit sign once (the driver's head-up display shows the limit). True when changed.
+
+  The driver can show it again in Settings; the marker keeps that choice. SLC confirmation prompts still appear.
+  """
+  namespace, storage = Path(params.get_param_path()).absolute(), Path(storage).absolute()
+  _outside_params(namespace, storage)
+  with _params_lock(namespace):
+    marker_dir = storage / SIGN_MARKER_DIR
+    new_directory = not marker_dir.exists()
+    _private_dir(marker_dir)
+    if new_directory:
+      _fsync_dir(storage)
+    marker = marker_dir / f"{digest(str(namespace).encode())}.json"
+    if marker.exists():
+      return False
+    try:
+      raw = _read_value(namespace / SIGN_KEY)
+    except FileNotFoundError:
+      raw = None
+    changed = raw != b"0"
+    if changed:
+      _atomic_write(namespace / SIGN_KEY, b"0")
+    _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "state": "complete"}))
+    return changed

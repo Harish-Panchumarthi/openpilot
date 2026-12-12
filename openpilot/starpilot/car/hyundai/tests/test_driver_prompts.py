@@ -592,3 +592,33 @@ class StopSignUpdateTests(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class SteadyAlertTests(unittest.TestCase):
+  """The 0000000c--312f40e3d3--10 drive: 'Stop Ahead' on at 609.41 s, off at 609.46 s, on again at 609.59 s."""
+  def alert(self, event):
+    return NS(event_type=event)
+
+  def test_brief_gap_does_not_blink(self):
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    prompts = driver_prompts.DriverPrompts(params=None)
+    stop = self.alert(MANUAL_STOP_EVENT)
+    ms = 1_000_000
+    shown = [bool(prompts._steady([stop] if want else [], t * ms))
+             for t, want in ((609_410, True), (609_460, False), (609_510, False), (609_590, True), (609_640, True))]
+    self.assertEqual(shown, [True] * 5)
+
+  def test_minimum_on_time_then_clears(self):
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    prompts = driver_prompts.DriverPrompts(params=None)
+    stop = self.alert(MANUAL_STOP_EVENT)
+    self.assertTrue(prompts._steady([stop], 0))
+    self.assertTrue(prompts._steady([], driver_prompts.ALERT_MIN_ON_NS - 1))
+    self.assertEqual(prompts._steady([], driver_prompts.ALERT_MIN_ON_NS + 1), [])
+
+  def test_one_shot_prompts_are_not_held(self):
+    from openpilot.starpilot.car.hyundai import driver_prompts
+    prompts = driver_prompts.DriverPrompts(params=None)
+    passing = self.alert(driver_prompts.PASSING_EVENT)
+    prompts._steady([passing], 0)
+    self.assertEqual(prompts._steady([], 100), [])

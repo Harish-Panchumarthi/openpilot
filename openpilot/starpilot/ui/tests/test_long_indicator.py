@@ -32,7 +32,7 @@ def display(monkeypatch):
 
 
 def settle(widget, state):
-  for _ in range(90):
+  for _ in range(240):  # the 0.2 s fade settles within 4 s
     widget.render(state)
   return widget._draw_centered.call_args_list[-8:]
 
