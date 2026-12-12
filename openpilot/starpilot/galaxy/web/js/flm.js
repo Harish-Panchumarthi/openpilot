@@ -51,7 +51,7 @@ export const FlmPage = {
     go: { type: Function, default: path => { window.location.hash = path } } },
   data: () => ({ report: null, error: "", loading: false, request: null, receivedAt: 0, now: 0, bluetooth: bluetoothConnection(),
     manualState: { status: "idle", data: null, pending: null, error: "" }, manualResetRequested: false, manualWrite: null,
-    findingDraft: null, findingBusy: false, findingPhase: '', findingError: '', findingNotice: '', acceptedFindingNames: [], reportRead: null,
+    findingDraft: null, findingBusy: false, findingPhase: '', findingError: '', findingNotice: '', acceptedFindingNames: [], reportRead: null, autoApplied: null, undoBusy: false, undoError: '',
     headerOffset: 88, view: "overview", group: "balance", showAllHistory: false, groups: SURFACE_GROUPS }),
   watch: {
     initialView(view) { this.selectView(view) }, mode() { this.syncManualControls() },
@@ -374,6 +374,30 @@ export const FlmPage = {
       if (!this.reportRead) this.reportRead = this.readReport().finally(() => { this.reportRead = null })
       return this.reportRead
     },
+    async readAutoApplied() {
+      try {
+        const value = await requestJson("./api/flm/auto-apply")
+        const row = value?.applied
+        this.autoApplied = row && typeof row.parameter === 'string' && Number.isFinite(row.previous) && Number.isFinite(row.value) ? row : null
+      } catch (error) {
+        if (error.status === 401) this.unauthorized()
+      }
+    },
+    async undoAutoApplied() {
+      if (this.undoBusy || !this.autoApplied || this.autoApplied.undone) return
+      this.undoBusy = true; this.undoError = ''
+      try {
+        const result = await requestJson('./api/settings/flm-auto-apply/undo', { request: { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: '{}' } })
+        this.autoApplied = result?.applied || null
+        if (this.manualFeed?.active) await this.manualFeed.load('tuning')
+      } catch (error) {
+        if (error.status === 401) this.unauthorized()
+        this.undoError = error.message || 'Could not confirm the change was undone. Refresh the saved settings.'
+      } finally {
+        this.undoBusy = false
+      }
+    },
     async readReport() {
       this.now = Date.now()
       if (!this.activePage || this.mode !== "local" || this.request || document.hidden) return false
@@ -385,6 +409,7 @@ export const FlmPage = {
         if (!validTrainingResults(value)) throw new Error("The device returned an unsupported training report.")
         if (this.report?.current?.details?.['Offroad assessment hash'] !== value.current?.details?.['Offroad assessment hash']) this.acceptedFindingNames = []
         this.report = value; this.error = ""; this.receivedAt = this.now = Date.now()
+        this.readAutoApplied()
         clearTimeout(this.freshnessTimer)
         const age = value.current?.fresh ? value.current.ageSeconds * 1000 : 0
         this.freshnessTimer = setTimeout(() => { this.now = Date.now() }, Math.max(0, 2000 - age) + 1)
@@ -416,6 +441,9 @@ export const FlmPage = {
       <GxNotice v-if="error && view !== 'plots'" tone="danger">{{ error }}</GxNotice>
       <GxNotice v-if="findingError" tone="danger" data-role="finding-error">{{ findingError }}</GxNotice>
       <GxNotice v-if="findingNotice" tone="success" data-role="finding-saved">{{ findingNotice }}</GxNotice>
+      <GxNotice v-if="autoApplied && !autoApplied.undone" tone="success" data-role="auto-applied">Auto Learn applied a repeated finding: {{ parameterLabel(autoApplied.parameter) }} {{ dialPercent(autoApplied.previous) }} → {{ dialPercent(autoApplied.value) }}.
+        <button type="button" class="gx-btn gx-btn--tonal" :disabled="undoBusy || mode !== 'local'" @click="undoAutoApplied">{{ undoBusy ? 'Undoing…' : 'Undo' }}</button></GxNotice>
+      <GxNotice v-if="undoError" tone="danger" data-role="auto-apply-error">{{ undoError }}</GxNotice>
       <section v-if="analysisProgress && view !== 'plots'" class="gx-card gx-tuner__analysis" aria-labelledby="flm-analysis-heading" data-role="analysis-progress">
         <div><h3 id="flm-analysis-heading" aria-live="polite">{{ analysisProgress.label }}</h3><p>{{ analysisProgress.detail }}</p></div>
         <div class="gx-tuner__analysis-track" :class="{ 'is-indeterminate': analysisProgress.percent === null }" role="progressbar" :aria-label="analysisProgress.percent === null ? analysisProgress.label : 'Sections read in the current recording'" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="analysisProgress.percent ?? undefined" :aria-valuetext="analysisProgress.detail"><span :style="analysisProgress.percent === null ? {} : { width: analysisProgress.percent + '%' }"></span></div>

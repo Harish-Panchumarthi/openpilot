@@ -527,6 +527,10 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
         summary_source = SegmentSummary(history.root)
     return summary_source
 
+  def auto_apply_storage():
+    from openpilot.starpilot.storage import starpilot_storage_root
+    return starpilot_storage_root()
+
   def feature_settings():
     nonlocal settings_gateway
     with settings_lock:
@@ -1485,6 +1489,16 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
         result = training_results_source.snapshot()
         if self.require_session():
           self.json(200, result)
+      elif path == '/api/flm/auto-apply':
+        if not self.require_session():
+          return
+        from openpilot.starpilot.galaxy.flm_auto_apply import public_status, read_record
+        try:
+          result = public_status(read_record(auto_apply_storage()))
+        except (OSError, ValueError, KeyError, TypeError):
+          result = {'version': 1, 'applied': None}
+        if self.require_session():
+          self.json(200, result)
       elif path.startswith('/api/flm/'):
         if self.require_session():
           self.json(404, {'error': 'Not found'})
@@ -1897,6 +1911,22 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
             self.json(202, result)
           else:
             self.json(401, {'error': 'Sign in to Galaxy'})
+        return
+      if path == '/api/settings/flm-auto-apply/undo':
+        identity = self.settings_session()
+        if identity is None:
+          self.json(401, {'error': 'Sign in to Galaxy'})
+          return
+        from openpilot.starpilot.galaxy.flm_auto_apply import undo
+        try:
+          from openpilot.common.params import Params
+          result = undo(feature_settings, Params(), auto_apply_storage(), effect_lock)
+        except ValueError as error:
+          self.json(409, {'error': str(error)})
+        except (SettingsUnavailable, OSError, RuntimeError, TypeError, KeyError):
+          self.json(503, {'error': 'Could not confirm the change was undone. Refresh the saved settings.'})
+        else:
+          self.json(200 if self.settings_session() == identity else 401, result)
         return
       if path == '/api/settings/flm-finding/accept':
         identity = self.settings_session()
@@ -3385,6 +3415,15 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
       remove_legacy_google_files()
   server.maintain_starport = maintain_starport
   server.start_drive_history = lambda: statistics_owner().start()
+
+  def start_auto_apply(stop):
+    from openpilot.common.params import Params
+    from openpilot.starpilot.galaxy.flm_auto_apply import AutoApplier
+    applier = AutoApplier(feature_settings, training_results_source, effect_lock, Params(), auto_apply_storage())
+    thread = threading.Thread(target=applier.run, args=(stop,), name='galaxy-auto-apply', daemon=True)
+    thread.start()
+    return thread
+  server.start_auto_apply = start_auto_apply
   return server
 
 

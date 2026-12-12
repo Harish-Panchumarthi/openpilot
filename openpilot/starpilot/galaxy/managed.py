@@ -130,9 +130,15 @@ def main() -> None:
   mdns_stop = threading.Event()
   mdns = threading.Thread(target=run_mdns, args=(mdns_stop, server.server_port), name='galaxy-mdns', daemon=True)
   mdns.start()
+  auto_apply_stop = threading.Event()
+  try:
+    server.start_auto_apply(auto_apply_stop)
+  except Exception as error:  # optional helper; Galaxy still serves
+    print(f'Auto Learn auto-apply unavailable: {error}', flush=True)
   try:
     serve_managed(server, extra_servers=(remote_server, auth_server), tunnel=lambda stop: supervise_tunnel(stop, pairing))
   finally:
+    auto_apply_stop.set()
     mdns_stop.set()
     mdns.join(timeout=3)
 
