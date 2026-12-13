@@ -13,6 +13,21 @@ FAINT_LINE_EDGE_MARGIN_M = 1.0  # road the edge must leave beyond a faint outer 
 MIN_LANE_CHANGE_WIDTH_M = 2.5
 # Consecutive model frames (~0.3 s at 20 Hz) a lane must be seen before it counts as available.
 LANE_AVAILABLE_CONFIRM_FRAMES = 6
+# Only the road the lane change will use is measured: about four seconds of travel ahead. A turn lane
+# that ends at the intersection 60 m away is still a lane; the far horizon is beyond it.
+WINDOW_SECONDS = 4.0
+WINDOW_MIN_M = 30.0
+WINDOW_MAX_M = 100.0
+WINDOW_UNKNOWN_SPEED_M = 100.0
+WINDOW_START_M = 5.0
+WINDOW_SAMPLES = 16
+# A turn lane bounded by a curb instead of a painted outer line, at city speed only, with the
+# dividing line clearly seen. Narrow strips stay shoulders; very wide ones are not one lane.
+CURB_LANE_MAX_SPEED = 17.0  # m/s, about 38 mph
+CURB_LANE_MIN_WIDTH_M = 3.0
+CURB_LANE_MAX_WIDTH_M = 4.5
+CURB_LANE_MIN_INNER_PROB = 0.5
+CURB_LANE_MAX_EDGE_STD = 0.5
 
 
 def _points(line):
@@ -35,8 +50,22 @@ def _at(points, x):
   return ys[index - 1] + ratio * (ys[index] - ys[index - 1])
 
 
+def _speed(model) -> float | None:
+  try:
+    speed = float(model.velocity.x[0])
+  except (AttributeError, IndexError, TypeError, ValueError):
+    return None
+  return speed if math.isfinite(speed) and speed >= 0 else None
+
+
+def _window_m(speed: float | None) -> float:
+  if speed is None:
+    return WINDOW_UNKNOWN_SPEED_M
+  return min(WINDOW_MAX_M, max(WINDOW_MIN_M, speed * WINDOW_SECONDS))
+
+
 def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bool:
-  """Compare median adjacent width with the saved minimum."""
+  """Compare the median adjacent width just ahead with the saved minimum."""
   try:
     if not math.isfinite(minimum_width_m) or not 0 <= minimum_width_m <= 4.572 or direction not in (-1, 1):
       return False
@@ -52,17 +81,31 @@ def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bo
     edge_points = _points(model.roadEdges[edge])
     if inner_points is None or outer_points is None or edge_points is None:
       return False
-    xs, ys = inner_points
-    lane_distances = [abs(y - _at(outer_points, x)) for x, y in zip(xs, ys, strict=True)]
-    edge_distances = [abs(y - _at(edge_points, x)) for x, y in zip(xs, ys, strict=True)]
+    speed = _speed(model)
+    window = min(_window_m(speed), inner_points[0][-1])
+    if window <= WINDOW_START_M:
+      return False
+    # Evenly spaced in distance, so the median means "over most of the road the change will use".
+    step = (window - WINDOW_START_M) / (WINDOW_SAMPLES - 1)
+    near = [(x, _at(inner_points, x)) for x in (WINDOW_START_M + i * step for i in range(WINDOW_SAMPLES))]
+    lane_distances = [abs(y - _at(outer_points, x)) for x, y in near]
+    edge_distances = [abs(y - _at(edge_points, x)) for x, y in near]
     if not all(math.isfinite(value) for value in lane_distances + edge_distances):
       return False
     width = median(lane_distances)
     edge_width = median(edge_distances)
-    if edge_width < width:
+    faint_outer = model.laneLineProbs[outer] < FAINT_LINE_PROB
+    curb_lane = (faint_outer and speed is not None and speed <= CURB_LANE_MAX_SPEED and
+                 model.laneLineProbs[inner] >= CURB_LANE_MIN_INNER_PROB and
+                 model.roadEdgeStds[edge] <= CURB_LANE_MAX_EDGE_STD and
+                 CURB_LANE_MIN_WIDTH_M <= edge_width <= CURB_LANE_MAX_WIDTH_M)
+    if curb_lane:
+      # Unpainted outer side: the lane runs from the dividing line to the curb.
+      width = edge_width
+    elif edge_width < width:
       width = 0.0
     # A barely-seen outer line next to the road edge is usually a shoulder, not a lane.
-    elif model.laneLineProbs[outer] < FAINT_LINE_PROB and edge_width < width + FAINT_LINE_EDGE_MARGIN_M:
+    elif faint_outer and edge_width < width + FAINT_LINE_EDGE_MARGIN_M:
       width = 0.0
     return width >= minimum_width_m
   except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
