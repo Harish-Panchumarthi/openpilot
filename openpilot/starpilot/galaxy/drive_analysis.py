@@ -27,7 +27,12 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 8
+ANALYSIS_VERSION = 9
+# Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
+MAX_MOMENTS = 40
+MOMENT_DEBOUNCE_NS = 10_000_000_000
+WARNING_EVENTS = {'fcw': 'collisionWarning', 'stockFcw': 'collisionWarning', 'stockAeb': 'collisionWarning'}
+ALERT_MOMENTS = {'No Lane Detected': 'noLane', 'Late Stop Ahead': 'lateStop'}
 MAX_MODEL_METADATA_SECONDS = 4.0
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'
@@ -319,7 +324,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
   result = {'routeId': route.get('routeId') if isinstance(route, dict) else None,
             'startTime': None, 'endTime': None, 'distanceMeters': None, 'durationSeconds': None,
             'engagedSeconds': None, 'engagedPercent': None, 'aolSeconds': None, 'aolPercent': None, 'model': None,
-            'distractedMoments': None, 'unresponsiveMoments': None,
+            'distractedMoments': None, 'unresponsiveMoments': None, 'moments': [],
             'complete': False, 'partial': False, 'reason': None, 'segmentCount': 0, 'analysisVersion': ANALYSIS_VERSION}
   segment_count = len(route.get('segments', [])) if isinstance(route, dict) else 0
   deadline = time.monotonic() + min(120.0, max(60.0, segment_count * 14.0))
@@ -374,6 +379,16 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
     attention_gap = False
     compressed_total = 0
     evidence = []
+    moments: list[tuple[int, str, str, int]] = []  # (logMonoTime, kind, segment name, segment number)
+    last_moment: dict[str, int] = {}
+    was_enabled = None
+    pedals = (False, False)
+    last_alert = ''
+
+    def moment(stamp: int, kind: str, segment: str, number: int) -> None:
+      if len(moments) < MAX_MOMENTS and stamp - last_moment.get(kind, -MOMENT_DEBOUNCE_NS) >= MOMENT_DEBOUNCE_NS:
+        moments.append((stamp, kind, segment, number))
+        last_moment[kind] = stamp
     for index, name in enumerate(names):
       if not allowed():
         raise _Incomplete('Analysis cancelled')
@@ -449,6 +464,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
             previous_car = None
             continue
           speed = max(0.0, speed)
+          pedals = (bool(event.carState.brakePressed), bool(event.carState.steeringPressed))
           if previous_car is not None:
             delta = (stamp - previous_car[0]) / 1e9
             if delta > MAX_PAIR_SECONDS:
@@ -474,12 +490,23 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
           first_state = stamp if first_state is None else first_state
           last_state = stamp
           previous_state = stamp, bool(event.selfdriveState.enabled)
+          enabled = bool(event.selfdriveState.enabled)
+          if was_enabled and not enabled:
+            moment(stamp, 'takeoverBrake' if pedals[0] else 'takeoverSteer' if pedals[1] else 'disengaged', name, index)
+          was_enabled = enabled
+          alert = str(event.selfdriveState.alertText1)
+          if alert in ALERT_MOMENTS and alert != last_alert:
+            moment(stamp, ALERT_MOMENTS[alert], name, index)
+          last_alert = alert
         elif kind == 'onroadEvents':
           if last_attention is not None and not 0 < (stamp - last_attention) / 1e9 <= 5:
             attention_gap = True
           first_attention = stamp if first_attention is None else first_attention
           last_attention = stamp
           active = {str(item.name).split('.')[-1] for item in event.onroadEvents}
+          for warning in active - previous_events:
+            if warning in WARNING_EVENTS:
+              moment(stamp, WARNING_EVENTS[warning], name, index)
           distracted += DISTRACTED_EVENT in active and DISTRACTED_EVENT not in previous_events
           unresponsive += UNRESPONSIVE_EVENT in active and UNRESPONSIVE_EVENT not in previous_events
           previous_events = active
@@ -516,6 +543,9 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
       result['startTime'] = start_time
       result['endTime'] = start_time + duration
     result['durationSeconds'] = round(duration, 3)
+    result['moments'] = [{'kind': kind, 'segment': segment, 'segmentNumber': number,
+                          'driveSeconds': round(max(0, stamp - first) / 1e9, 1)}
+                         for stamp, kind, segment, number in moments]
     result['model'] = _model_label(model_outputs, model_loads, model)
     if first_attention is not None and last_attention is not None and not attention_gap and \
        first_attention - first <= 5 * 1e9 and last - last_attention <= 5 * 1e9:

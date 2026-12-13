@@ -4,6 +4,7 @@ from openpilot.starpilot.ui.raylib import rl
 import re
 import threading
 import time
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
@@ -252,7 +253,7 @@ class MiciOffroadAlerts(Scroller):
     update_alert_data = AlertData(key="UpdateAvailable", text="", severity=-1)
     self.sorted_alerts.append(update_alert_data)
     update_alert_item = AlertItem(update_alert_data)
-    update_alert_item.set_click_callback(lambda: HARDWARE.reboot())
+    update_alert_item.set_click_callback(self._update_clicked)
     self.alert_items.append(update_alert_item)
     self._scroller.add_widget(update_alert_item)
 
@@ -269,6 +270,14 @@ class MiciOffroadAlerts(Scroller):
       self.alert_items.append(alert_item)
       self._scroller.add_widget(alert_item)
 
+  def _update_clicked(self):
+    # Downloaded: restart to install. Only found: ask the updater to download it now, even on a metered link.
+    if getattr(self, "_update_ready", False):
+      HARDWARE.reboot()
+    elif getattr(self, "_update_found", False):
+      threading.Thread(target=lambda: subprocess.run(["pkill", "-SIGHUP", "-f", "openpilot.system.updated.updated"]),
+                       daemon=True).start()
+
   def _acknowledge_actuation(self):
     expected = self.params.get(KEY)
     def confirmed():
@@ -280,7 +289,9 @@ class MiciOffroadAlerts(Scroller):
   def _params_worker(self):
     drop_realtime()
     while True:
-      self._pending_params = ({"UpdaterNewDescription": self.params.get("UpdaterNewDescription")} |
+      self._pending_params = ({"UpdaterNewDescription": self.params.get("UpdaterNewDescription"),
+                               "UpdaterFetchAvailable": self.params.get_bool("UpdaterFetchAvailable"),
+                               "UpdaterState": self.params.get("UpdaterState")} |
                               {alert_data.key: self.params.get(alert_data.key) for alert_data in self.sorted_alerts})
       time.sleep(REFRESH_INTERVAL)
 
@@ -309,9 +320,17 @@ class MiciOffroadAlerts(Scroller):
         update_alert_data.text = f"Update available{version_string}\nClick to update."
         update_alert_data.visible = True
         active_count += 1
+      elif pending_params.get("UpdaterFetchAvailable"):
+        downloading = pending_params.get("UpdaterState") in ("downloading...", "finalizing update...")
+        update_alert_data.text = ("New version downloading\nIt installs after the next restart." if downloading else
+                                  "New version found\nNot downloaded on phone or metered Wi-Fi. Tap to download now.")
+        update_alert_data.visible = True
+        active_count += 1
       else:
         update_alert_data.text = ""
         update_alert_data.visible = False
+      self._update_ready = bool(update_available)
+      self._update_found = bool(pending_params.get("UpdaterFetchAvailable")) and not update_available
 
     # Handle regular alerts
     for alert_data in self.sorted_alerts:

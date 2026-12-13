@@ -73,7 +73,7 @@ def test_card_fills_the_hidden_sign_slot_and_stays_inside_it():
     hud.render_ahead(current)
   x, y, width, height = LIMIT_RECTS['compact']
   texts = {text for text, *_ in fonts.calls}
-  assert texts == {'210?', 'ft'}
+  assert texts == {'CAR?', '210', 'ft'}
   for text, size, tx, ty in fonts.calls:
     assert x <= tx and tx + len(text) * size * 0.58 <= x + width, text
     assert y <= ty and ty + size <= y + height, text

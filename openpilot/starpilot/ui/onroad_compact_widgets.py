@@ -59,21 +59,7 @@ AHEAD_HOLD_NS = 1_000_000_000  # keep the last reading briefly so a flickering d
 AHEAD_COLORS = {'info': rl.Color(255, 255, 255, 235), 'caution': rl.Color(255, 176, 32, 255), 'brake': rl.Color(255, 64, 64, 255)}
 
 
-def draw_stop_sign_icon(cx: float, cy: float, radius: float) -> None:
-  points = [rl.Vector2(cx + radius * math.cos(math.radians(22.5 + 45 * i)), cy + radius * math.sin(math.radians(22.5 + 45 * i)))
-            for i in range(8)]
-  for i in range(8):
-    rl.draw_triangle(rl.Vector2(cx, cy), points[(i + 1) % 8], points[i], rl.Color(200, 30, 40, 255))
-  for i in range(8):
-    rl.draw_line_ex(points[i], points[(i + 1) % 8], 2, rl.WHITE)
-
-
-def draw_vehicle_icon(cx: float, cy: float, color: rl.Color) -> None:
-  body = rl.Rectangle(cx - 22, cy - 12, 44, 22)
-  rl.draw_rectangle_rounded(body, 0.45, 6, color)
-  rl.draw_rectangle_rounded(rl.Rectangle(cx - 14, cy - 22, 28, 14), 0.5, 6, color)
-  for wx in (cx - 13, cx + 13):
-    rl.draw_circle(int(wx), int(cy + 11), 6, rl.Color(12, 14, 18, 255))
+AHEAD_LABELS = {'vehicle': 'CAR', 'light': 'LIGHT', 'sign': 'STOP', 'stop': 'STOP'}
 
 
 def draw_max_speed_card(card: rl.Rectangle, opacity: float) -> None:
@@ -249,23 +235,18 @@ class CompactHudRenderer:
     color = AHEAD_COLORS.get(readout.level, AHEAD_COLORS['info'])
     if readout.level == 'brake':
       rl.draw_rectangle_rounded_lines_ex(card, 0.28, 10, 4, color)
-    cx, icon_y = card.x + width / 2, card.y + 32
-    if readout.kind == 'vehicle':
-      draw_vehicle_icon(cx, icon_y, color)
-    elif readout.kind == 'light':
-      draw_stop_light_icon(rl.Rectangle(cx - 30, icon_y - 30, 60, 60))
-    else:
-      draw_stop_sign_icon(cx, icon_y, 24)
+    cx = card.x + width / 2
+    # Words, not icons: at this size small drawings read as dots.
+    label = AHEAD_LABELS.get(readout.kind, 'STOP') + ('?' if readout.uncertain else '')
+    self._centered(label, FontRole.BOLD, 30, cx, card.y + 10, width - 12, color)
     number, unit = distance_text(readout.distance_m, state.metric)
-    if readout.uncertain:
-      number += '?'
-    size = 50
-    while size > 30 and self.fonts.measure(number, FontRole.BOLD, size).width > width - 12:
+    self._centered(number, FontRole.BOLD, 56, cx, card.y + 46, width - 12, color)
+    self._centered(unit, FontRole.SEMI_BOLD, 26, cx, card.y + 106, width - 12, rl.Color(255, 255, 255, 190))
+
+  def _centered(self, text: str, role: FontRole, size: float, cx: float, y: float, max_width: float, color: rl.Color) -> None:
+    while size > 20 and self.fonts.measure(text, role, size).width > max_width:
       size -= 2
-    measured = self.fonts.measure(number, FontRole.BOLD, size).width
-    self.fonts.draw(number, FontRole.BOLD, size, cx - measured / 2, card.y + 60, color)
-    unit_width = self.fonts.measure(unit, FontRole.SEMI_BOLD, 24).width
-    self.fonts.draw(unit, FontRole.SEMI_BOLD, 24, cx - unit_width / 2, card.y + 112, rl.Color(255, 255, 255, 180))
+    self.fonts.draw(text, role, size, cx - self.fonts.measure(text, role, size).width / 2, y, color)
 
   def _speed_limit_sign(self, state: OnroadState) -> None:
     self._speed_limit_widget.render(state, defer_confirmation=True)

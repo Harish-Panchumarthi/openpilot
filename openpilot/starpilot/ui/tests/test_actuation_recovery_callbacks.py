@@ -50,10 +50,25 @@ def test_mici_build_registers_only_actuation_and_update_callbacks():
   env: dict[str, Any] = {'KEY': KEY, 'AlertData': lambda **k: NS(**k), 'AlertItem': Mock(side_effect=lambda _: Mock()),
              'OFFROAD_ALERTS': {KEY: {'severity': 1}, 'Other': {'severity': 0}}, 'HARDWARE': Mock()}
   methods('selfdrive/ui/mici/layouts/offroad_alerts.py', 'MiciOffroadAlerts', ['_build_alerts'], env)
-  obj = NS(alert_items=[], _scroller=Mock(), _acknowledge_actuation=Mock())
+  obj = NS(alert_items=[], _scroller=Mock(), _acknowledge_actuation=Mock(), _update_clicked=Mock())
   env['_build_alerts'](obj)
+  obj.alert_items[0].set_click_callback.assert_called_once_with(obj._update_clicked)
   obj.alert_items[1].set_click_callback.assert_called_once_with(obj._acknowledge_actuation)
   obj.alert_items[2].set_click_callback.assert_not_called()
+
+
+def test_mici_update_alert_downloads_a_found_version_and_installs_a_ready_one():
+  hardware, threading = Mock(), Mock()
+  env: dict[str, Any] = {'HARDWARE': hardware, 'threading': threading, 'subprocess': Mock()}
+  methods('selfdrive/ui/mici/layouts/offroad_alerts.py', 'MiciOffroadAlerts', ['_update_clicked'], env)
+  env['_update_clicked'](NS(_update_ready=False, _update_found=True))
+  hardware.reboot.assert_not_called()
+  threading.Thread.assert_called_once()
+  env['_update_clicked'](NS(_update_ready=True, _update_found=False))
+  hardware.reboot.assert_called_once()
+  threading.Thread.reset_mock()
+  env['_update_clicked'](NS(_update_ready=False, _update_found=False))
+  threading.Thread.assert_not_called()
 
 
 def test_large_confirmation_cancel_and_mode_change_do_not_clear():

@@ -14,7 +14,7 @@ import stat
 import threading
 import time
 
-from openpilot.starpilot.galaxy.drive_history import DriveHistory, MAX_ROOT_ENTRIES, MAX_STATS_SEGMENTS_PER_ROUTE
+from openpilot.starpilot.galaxy.drive_history import DriveHistory, MAX_ROOT_ENTRIES, MAX_STATS_SEGMENTS_PER_ROUTE, SEGMENT_NAME
 from openpilot.starpilot.galaxy.drive_analysis import ANALYSIS_VERSION, recording_inventory
 from openpilot.starpilot.storage import galaxy_storage_root
 
@@ -45,6 +45,21 @@ def _finite(value, minimum=0.0):
   return float(value)
 
 
+MOMENT_KINDS = frozenset(('takeoverBrake', 'takeoverSteer', 'disengaged', 'collisionWarning', 'noLane', 'lateStop'))
+
+
+def _valid_moments(value: object) -> bool:
+  if type(value) is not list or len(value) > 40:
+    return False
+  for item in value:
+    if (not isinstance(item, dict) or set(item) != {'kind', 'segment', 'segmentNumber', 'driveSeconds'} or
+        item['kind'] not in MOMENT_KINDS or type(item['segment']) is not str or SEGMENT_NAME.fullmatch(item['segment']) is None or
+        type(item['segmentNumber']) is not int or not 0 <= item['segmentNumber'] <= MAX_STATS_SEGMENTS_PER_ROUTE or
+        _finite(item['driveSeconds']) is None):
+      return False
+  return True
+
+
 def _valid_record(value: object) -> bool:
   if not isinstance(value, dict) or type(value.get('routeId')) is not str or len(value['routeId']) > 180:
     return False
@@ -63,6 +78,8 @@ def _valid_record(value: object) -> bool:
   for key in ('distractedMoments', 'unresponsiveMoments'):
     if value.get(key) is not None and (type(value[key]) is not int or value[key] < 0):
       return False
+  if not _valid_moments(value.get('moments', [])):
+    return False
   if value.get('model') is not None and (type(value['model']) is not str or len(value['model']) > 120):
     return False
   if value.get('reason') is not None and (type(value['reason']) is not str or len(value['reason']) > 200):
@@ -462,6 +479,7 @@ class DriveStatsOwner:
           record = {key: result.get(key) for key in ('routeId', 'startTime', 'endTime', 'distanceMeters',
                     'durationSeconds', 'engagedSeconds', 'engagedPercent', 'aolSeconds', 'aolPercent', 'model',
                     'distractedMoments', 'unresponsiveMoments', 'complete', 'reason', 'segmentCount')}
+          record['moments'] = result.get('moments') or []
           record['partial'] = result.get('partial', False)
           record['ignored'] = bool(existing and existing.get('ignored'))
           record['analysisVersion'] = result.get('analysisVersion', ANALYSIS_VERSION)

@@ -9,6 +9,13 @@ assert.equal(absent.system.storage, "Unavailable")
 assert.equal(absent.system.recordingStorage, null)
 assert.equal(absent.model.health, "Unavailable")
 assert.equal(absent.software.update, "Unavailable")
+assert.equal(absent.software.reminder, null)
+const reminder = (updater) => homeSummary({ status: "unavailable" }, { status: "unavailable" },
+  { status: "ready", data: { installed: { displayVersion: "1.0.7" }, updater } }).software.reminder
+assert.equal(reminder({ targetChangeFound: true, finalizedUpdateReady: false }), "available")
+assert.equal(reminder({ targetChangeFound: true, finalizedUpdateReady: true }), "ready")
+assert.equal(reminder({ targetChangeFound: false, finalizedUpdateReady: false }), null)
+assert.match(Home.template, /New version available/)
 
 const runtimeStall = homeSummary({ status: "unavailable", snapshot: null },
   { status: "ready", data: { loadedId: "bundled-current", health: "active", variant: "small", fallbackReason: "chestnut-run-stalled" } },
@@ -257,3 +264,17 @@ assert.equal(batterySummary({batteryVoltage:14.42}),'14.4 V')
 assert.equal(batterySummary({}),'Unavailable')
 assert.equal(absent.system.battery,'Unavailable')
 assert.match(Home.template,/12 V battery/)
+
+const reviewRoute = { ...route, moments: [
+  { kind: "takeoverBrake", segment: "00000010--dcd9a518c8--8", segmentNumber: 8, driveSeconds: 525.6 },
+  { kind: "noLane", segment: "00000010--dcd9a518c8--2", segmentNumber: 2, driveSeconds: 124 },
+  { kind: "unknown", segment: "00000010--dcd9a518c8--2", segmentNumber: 2, driveSeconds: 151 },
+] }
+const reviewed = driveSummary({ status: "ready", data: { ...drives, lastDrive: reviewRoute, recentDrives: [reviewRoute] } })
+assert.equal(reviewed.last.moments.length, 2)
+assert.equal(reviewed.last.moments[0].label, "You braked")
+assert.equal(reviewed.last.moments[0].at, "8:45")
+assert.deepEqual(reviewed.last.moments[0].logs.map(log => log.segment), ["00000010--dcd9a518c8--8"])
+assert.equal(reviewed.last.moments[0].logs[0].rlog, "./api/recordings/files/00000010--dcd9a518c8--8/rlog.zst")
+assert.deepEqual(reviewed.last.moments[1].logs.map(log => log.segment), ["00000010--dcd9a518c8--1", "00000010--dcd9a518c8--2"])
+assert.deepEqual(driving.last.moments, [])

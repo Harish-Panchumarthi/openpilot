@@ -62,6 +62,27 @@ export function modelArc(start, share) {
 }
 const modelLabel = (value) => shown(value).replaceAll("Chestnut big", "Big")
 
+const MOMENT_LABELS = { takeoverBrake: "You braked", takeoverSteer: "You steered", disengaged: "Disengaged",
+  collisionWarning: "Collision warning", noLane: "No lane detected", lateStop: "Late stop ahead" }
+
+function clock(seconds) {
+  const whole = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
+}
+
+export function driveMoments(moments) {
+  if (!Array.isArray(moments)) return []
+  return moments.filter(item => item && MOMENT_LABELS[item.kind] && typeof item.segment === "string" && Number.isFinite(item.driveSeconds))
+    .map(item => {
+      const segments = [item.segment]
+      if (item.segmentNumber > 0 && item.driveSeconds - item.segmentNumber * 60 < 10) {
+        segments.unshift(item.segment.replace(/--\d+$/, `--${item.segmentNumber - 1}`))
+      }
+      return { kind: item.kind, label: MOMENT_LABELS[item.kind], at: clock(item.driveSeconds),
+        logs: segments.map(segment => ({ segment, rlog: `./api/recordings/files/${segment}/rlog.zst`, qlog: `./api/recordings/files/${segment}/qlog.zst` })) }
+    })
+}
+
 export function driveSummary(feed) {
   const data = feed.status === "ready" ? feed.data : null
   if (!data) return null
@@ -89,7 +110,8 @@ export function driveSummary(feed) {
       aol: percent(last.aolPercent), aolDuration: duration(last.aolSeconds),
       average: measure(last.distanceMeters === null || !(last.durationSeconds > 0) ? null : last.distanceMeters / last.durationSeconds * (isMetric ? 3.6 : 2.236936), isMetric ? " km/h" : " mph"),
       model: modelLabel(last.model), distracted: last.distractedMoments === null ? "Unavailable" : String(last.distractedMoments),
-      unresponsive: last.unresponsiveMoments === null ? "Unavailable" : String(last.unresponsiveMoments) },
+      unresponsive: last.unresponsiveMoments === null ? "Unavailable" : String(last.unresponsiveMoments),
+      moments: driveMoments(last.moments) },
     totals: { distance: distance(data.totals.distanceMeters, isMetric), duration: hours(data.totals.durationSeconds),
       engaged: duration(data.totals.engagedSeconds), drives: data.totals.drives,
       aol: duration(data.totals.aolSeconds), aolDrives: data.totals.aolDrives ?? 0 },
@@ -141,6 +163,10 @@ export function homeSummary(monitor, model, software) {
       branch: shown(installed?.installed?.branch),
       update: installed?.updater?.finalizedUpdateReady === true ? "Finalized update ready" :
         installed?.updater?.finalizedUpdateReady === false ? "None reported" : "Unavailable",
+
+      // A newer version can sit undownloaded for days on a phone or metered connection; say so plainly.
+      reminder: installed?.updater?.finalizedUpdateReady === true ? "ready" :
+        installed?.updater?.targetChangeFound === true ? "available" : null,
     },
   }
 }
@@ -206,6 +232,12 @@ export const Home = {
       </div>
       <GxState v-if="mode !== 'local'">Dashboard information is available on your device.</GxState>
       <template v-else>
+        <GxNotice v-if="summary.software.reminder === 'ready'" tone="success" icon="bi-arrow-repeat" title="Update downloaded">
+          It installs the next time the comma restarts while parked. <button type="button" class="gx-home__link" @click="go('/system')">Open Software &amp; Updates <i class="bi bi-arrow-right"></i></button>
+        </GxNotice>
+        <GxNotice v-else-if="summary.software.reminder === 'available'" tone="warn" icon="bi-cloud-arrow-down" title="New version available">
+          The comma doesn't download updates automatically over a phone or metered connection. Connect it to home Wi-Fi, or open Software &amp; Updates and tap Download. <button type="button" class="gx-home__link" @click="go('/system')">Open Software &amp; Updates <i class="bi bi-arrow-right"></i></button>
+        </GxNotice>
         <section class="gx-card gx-home__last">
           <div class="gx-home__kicker"><span></span> Last drive</div>
           <p v-if="drives.status !== 'ready'" role="status">{{ drives.status === 'loading' ? 'Loading your drives…' : drives.error || 'Drive history is unavailable.' }}</p>
@@ -220,6 +252,13 @@ export const Home = {
             <p class="gx-home__subtle">{{ driving.last.aol }} AOL steering only · {{ driving.last.aolDuration }}</p>
             <div class="gx-home__attention"><span class="gx-home__model-tag"><i class="bi bi-cpu"></i> {{ driving.last.model }}</span><span><i class="bi bi-eye"></i> {{ driving.last.distracted === "Unavailable" ? "Attention data unavailable" : driving.last.distracted + " distracted " + (driving.last.distracted === "1" ? "moment" : "moments") }}</span>
               <span><i class="bi bi-exclamation-triangle"></i> {{ driving.last.unresponsive }} unresponsive {{ driving.last.unresponsive === "1" ? "moment" : "moments" }}</span></div>
+            <div v-if="driving.last.moments.length" class="gx-home__moments">
+              <h3>Moments to review</h3>
+              <ul><li v-for="(item, index) in driving.last.moments" :key="index">
+                <span><strong>{{ item.at }}</strong> {{ item.label }}</span>
+                <span><template v-for="log in item.logs" :key="log.segment"><a class="gx-btn gx-btn--tonal" :href="log.rlog" download><i class="bi bi-download"></i> Log {{ log.segment.split("--").pop() }}</a> <a class="gx-home__subtle" :href="log.qlog" download>qlog</a> </template></span>
+              </li></ul>
+            </div>
           </template>
         </section>
         <template v-if="driving">
