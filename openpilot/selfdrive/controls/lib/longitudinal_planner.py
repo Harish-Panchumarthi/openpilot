@@ -46,6 +46,7 @@ from openpilot.starpilot.longitudinal.highlander_cruise import owner_for as high
 from openpilot.starpilot.longitudinal.lead_takeoff import LeadTakeoff, project as project_takeoff
 from openpilot.starpilot.longitudinal.lead_behavior import adjust as adjust_lead_behavior
 from openpilot.starpilot.longitudinal.hkg_vision_stop import owner_for as vision_stop_owner
+from openpilot.starpilot.longitudinal.hkg_vision_brake_floor import owner_for as vision_brake_floor_owner
 from openpilot.starpilot.car.ford.stopped_lead import owner_for as ford_stop_owner
 from openpilot.starpilot.car.volkswagen.stopped_lead import owner_for as vw_stop_owner
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE
@@ -196,6 +197,7 @@ class LongitudinalPlanner:
     self.button_cruise = highlander_cruise_owner(CP, dt)
     self.vehicle_far_follow = far_follow_owner(CP, dt)
     self.vision_stop_buffer = vision_stop_owner(CP)
+    self.vision_brake_floor = vision_brake_floor_owner(CP)
     self.ford_stop_approach = ford_stop_owner(CP, STOP_DISTANCE - .5) or vw_stop_owner(CP, STOP_DISTANCE - .5)
     self.preap_adaptive = preap_adaptive_owner(CP)
 
@@ -722,6 +724,11 @@ class LongitudinalPlanner:
         sm, now_ns=sample_now_ns, drive_id=drive_id, target=float(output_a_target),
         stopping=self.output_should_stop, accel_min=ACCEL_MIN,
         active=profile_eligible and not reset_state and self.mpc.solution_status == 0)
+    vision_brake_floor = getattr(self, 'vision_brake_floor', None)
+    if vision_brake_floor is not None:
+      output_a_target = vision_brake_floor.sample(
+        sm, now_ns=sample_now_ns, drive_id=drive_id, target=float(output_a_target), accel_min=ACCEL_MIN,
+        active=profile_eligible and not reset_state)
     if preap_acceleration_cap is not None:
       output_a_target = min(output_a_target, preap_acceleration_cap)
     if self.ford_stop_approach is not None:
