@@ -80,10 +80,28 @@ def enroll_hidden_speed_limit_sign(params, storage) -> bool:
 
   The driver can show it again in Settings; the marker keeps that choice. SLC confirmation prompts still appear.
   """
+  return _enroll_value(params, storage, SIGN_MARKER_DIR, SIGN_KEY, b"0")
+
+
+STOP_OFFSET_MARKER_DIR = "stop-offset-3ft-once"
+STOP_OFFSET_KEY = "ForceStopDistanceOffset"
+STOP_OFFSET_FT = -3
+
+
+def enroll_stop_offset(params, storage) -> bool:
+  """Stop 3 ft earlier at stop signs and lights, once. True when changed.
+
+  Enhanced Stop (ForceStops) adds this offset to the model's stop point; it does not change how hard the car brakes.
+  Settings > Stop Distance Adjustment still edits it, and the marker keeps the driver's later choice.
+  """
+  return _enroll_value(params, storage, STOP_OFFSET_MARKER_DIR, STOP_OFFSET_KEY, str(STOP_OFFSET_FT).encode())
+
+
+def _enroll_value(params, storage, marker_name: str, key: str, value: bytes) -> bool:
   namespace, storage = Path(params.get_param_path()).absolute(), Path(storage).absolute()
   _outside_params(namespace, storage)
   with _params_lock(namespace):
-    marker_dir = storage / SIGN_MARKER_DIR
+    marker_dir = storage / marker_name
     new_directory = not marker_dir.exists()
     _private_dir(marker_dir)
     if new_directory:
@@ -92,11 +110,11 @@ def enroll_hidden_speed_limit_sign(params, storage) -> bool:
     if marker.exists():
       return False
     try:
-      raw = _read_value(namespace / SIGN_KEY)
+      raw = _read_value(namespace / key)
     except FileNotFoundError:
       raw = None
-    changed = raw != b"0"
+    changed = raw != value
     if changed:
-      _atomic_write(namespace / SIGN_KEY, b"0")
+      _atomic_write(namespace / key, value)
     _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "state": "complete"}))
     return changed

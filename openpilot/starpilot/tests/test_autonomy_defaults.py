@@ -68,10 +68,18 @@ class AutonomyDefaultsTests(unittest.TestCase):
     self.assertFalse(enrollment.enroll_hidden_speed_limit_sign(self.params, self.storage))
     self.assertEqual((self.namespace / "ShowSpeedLimits").read_bytes(), b"1")
 
+  def test_stop_offset_set_once(self):
+    self.assertTrue(enrollment.enroll_stop_offset(self.params, self.storage))
+    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"-3")
+    (self.namespace / "ForceStopDistanceOffset").write_bytes(b"-5")  # the driver adjusts it later
+    self.assertFalse(enrollment.enroll_stop_offset(self.params, self.storage))
+    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"-5")
+
   def test_manager_enrolls_before_defaults(self):
     manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
     self.assertIn("enroll_autonomy_defaults(params, starpilot_storage_root())", manager)
     self.assertIn("enroll_hidden_speed_limit_sign(params, starpilot_storage_root())", manager)
+    self.assertIn("enroll_stop_offset(params, starpilot_storage_root())", manager)
 
 
 if __name__ == "__main__":
