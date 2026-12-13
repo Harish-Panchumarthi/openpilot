@@ -26,6 +26,9 @@ from openpilot.starpilot.ui.speed_limit_widget import SpeedLimitWidget
 from openpilot.starpilot.ui.moon import draw_moon
 from openpilot.starpilot.ui.onroad_conditional import BOOST_COLOR, boost_displayed, draw_boost_arrow
 from openpilot.starpilot.ui.onroad_personality import PersonalityWidget
+from openpilot.starpilot.ui.ahead_readout import distance_text
+from openpilot.starpilot.ui.large_speed_geometry import LIMIT_RECTS
+from openpilot.starpilot.ui.onroad_customization import offset as widget_offset
 
 
 @lru_cache(maxsize=128)
@@ -50,6 +53,27 @@ def draw_stop_light_icon(rect: rl.Rectangle) -> None:
     rl.draw_circle(int(cx), int(y), 7, rl.Color(7, 12, 16, 255))
     rl.draw_circle(int(cx), int(y), 5, fill)
   rl.draw_circle(int(cx - 2), int(cy - 20), 2, rl.Color(255, 182, 185, 255))
+
+
+AHEAD_HOLD_NS = 1_000_000_000  # keep the last reading briefly so a flickering detection does not blink
+AHEAD_COLORS = {'info': rl.Color(255, 255, 255, 235), 'caution': rl.Color(255, 176, 32, 255), 'brake': rl.Color(255, 64, 64, 255)}
+
+
+def draw_stop_sign_icon(cx: float, cy: float, radius: float) -> None:
+  points = [rl.Vector2(cx + radius * math.cos(math.radians(22.5 + 45 * i)), cy + radius * math.sin(math.radians(22.5 + 45 * i)))
+            for i in range(8)]
+  for i in range(8):
+    rl.draw_triangle(rl.Vector2(cx, cy), points[(i + 1) % 8], points[i], rl.Color(200, 30, 40, 255))
+  for i in range(8):
+    rl.draw_line_ex(points[i], points[(i + 1) % 8], 2, rl.WHITE)
+
+
+def draw_vehicle_icon(cx: float, cy: float, color: rl.Color) -> None:
+  body = rl.Rectangle(cx - 22, cy - 12, 44, 22)
+  rl.draw_rectangle_rounded(body, 0.45, 6, color)
+  rl.draw_rectangle_rounded(rl.Rectangle(cx - 14, cy - 22, 28, 14), 0.5, 6, color)
+  for wx in (cx - 13, cx + 13):
+    rl.draw_circle(int(wx), int(cy + 11), 6, rl.Color(12, 14, 18, 255))
 
 
 def draw_max_speed_card(card: rl.Rectangle, opacity: float) -> None:
@@ -87,6 +111,8 @@ class CompactHudRenderer:
     self._last_cruise_ns: int | None = None
     self._set_speed_changed_ns: int | None = None
     self._cruise_drive_frame: int | None = None
+    self._ahead = None
+    self._ahead_ns = 0
 
   def prepare(self) -> None:
     if self._wheel is not None:
@@ -123,6 +149,7 @@ class CompactHudRenderer:
 
   def render(self, state: OnroadState) -> None:
     self._speed_limit_sign(state)
+    self.render_ahead(state)
     self.render_max_speed(state)
     self.render_steering_wheel(state)
 
@@ -202,6 +229,43 @@ class CompactHudRenderer:
       self._last_cruise_ns = None
       self._set_speed_changed_ns = None
     return 0.0
+
+  def render_ahead(self, state: OnroadState) -> None:
+    """Vehicle or stop ahead, in the speed-limit sign's place while that sign is hidden."""
+    from openpilot.starpilot.ui.onroad_state import speed_limit_bounds
+    now = state.observed_ns or time.monotonic_ns()
+    if state.ahead is not None:
+      self._ahead, self._ahead_ns = state.ahead, now
+    elif self._ahead is not None and not 0 <= now - self._ahead_ns <= AHEAD_HOLD_NS:
+      self._ahead = None
+    readout = self._ahead
+    if (readout is None or not state.engaged or speed_limit_bounds(Profile.COMPACT, state) is not None or
+        not placement(state.customization, "compact", "speed_limit")["enabled"]):
+      return
+    x, y, width, height = LIMIT_RECTS['compact']
+    dx, dy = widget_offset(state.customization, "compact", "speed_limit")
+    card = rl.Rectangle(x + dx, y + dy, width, height)
+    draw_max_speed_card(card, 1.0)
+    color = AHEAD_COLORS.get(readout.level, AHEAD_COLORS['info'])
+    if readout.level == 'brake':
+      rl.draw_rectangle_rounded_lines_ex(card, 0.28, 10, 4, color)
+    cx, icon_y = card.x + width / 2, card.y + 32
+    if readout.kind == 'vehicle':
+      draw_vehicle_icon(cx, icon_y, color)
+    elif readout.kind == 'light':
+      draw_stop_light_icon(rl.Rectangle(cx - 30, icon_y - 30, 60, 60))
+    else:
+      draw_stop_sign_icon(cx, icon_y, 24)
+    number, unit = distance_text(readout.distance_m, state.metric)
+    if readout.uncertain:
+      number += '?'
+    size = 50
+    while size > 30 and self.fonts.measure(number, FontRole.BOLD, size).width > width - 12:
+      size -= 2
+    measured = self.fonts.measure(number, FontRole.BOLD, size).width
+    self.fonts.draw(number, FontRole.BOLD, size, cx - measured / 2, card.y + 60, color)
+    unit_width = self.fonts.measure(unit, FontRole.SEMI_BOLD, 24).width
+    self.fonts.draw(unit, FontRole.SEMI_BOLD, 24, cx - unit_width / 2, card.y + 112, rl.Color(255, 255, 255, 180))
 
   def _speed_limit_sign(self, state: OnroadState) -> None:
     self._speed_limit_widget.render(state, defer_confirmation=True)

@@ -217,6 +217,7 @@ class OnroadState:
   show_curve_status: bool = False
   conditional_configured: ModeChoice | None = None
   navigation: NavigationDisplay | None = None
+  ahead: object | None = None  # ahead_readout.AheadReadout: tracked vehicle or planned stop
   conditional_perception: ConditionalDisplay | None = None
   conditional_effective: ConditionalDisplay | None = None
   conditional_lead: ConditionalLead | None = None

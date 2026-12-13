@@ -4,6 +4,7 @@ No message default, missing drive history, or old onroad message is presented as
 an observed value. This module has no transport construction or write path.
 """
 
+from openpilot.starpilot.ui.ahead_readout import ahead_readout
 from openpilot.starpilot.ui.onroad_customization import STOPPED_TIMER_WIDGET, default_document, placement, read_customization
 # Temporary old-route replay compatibility; remove with the marked hook below.
 from openpilot.starpilot.ui.old_starpilot_route_shim import speed_limit_fallback
@@ -979,6 +980,10 @@ class RuntimeSnapshotAdapter:
                          conditional_perception=perception,
                          conditional_lead=conditional_lead_from_message(display_radar) if display_car_valid else None,
                          navigation=displayed_navigation,
+                         ahead=ahead_readout(display_model, display_car.vEgo,
+                                             display_force_stop if display_force_stop is not None and
+                                             getattr(display_force_stop, 'driveStartMonoTime', None) == drive_id else None)
+                         if display_model is not None and display_car_valid else None,
                          border_signals=border_signals, stopped_duration_s=stopped_duration,
                          reverse_driver_camera=reverse_driver_camera,
                          reversing=bool(reverse_source_fresh and timer_reverse),
