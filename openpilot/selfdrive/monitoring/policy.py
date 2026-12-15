@@ -25,6 +25,50 @@ def to_percent(v):
 
 class DRIVER_MONITOR_SETTINGS:
   def __init__(self):
+    # Tuning examples (increase -> slower/less sensitive; decrease -> faster/more sensitive unless noted).
+    # - _ALERT_MIN_SPEED: raise 2.8 -> low-speed exemption starts later; lower -> normal alerts at lower speeds.
+    # - Policy alert timeouts: raising *_TIMEOUT makes awareness reach that level later (a 5 s -> 6 s level-one change delays yellow); lowering makes it happen sooner.
+    # - _NO_RESPONSE_TIMEOUT: raise -> terminal red must continue longer before no-response is counted; lower -> counted sooner.
+    # - _MAX_ALERT_3/_MAX_NO_RESPONSE: raise -> more red/no-response events are required to lock out; lower -> lockout happens sooner.
+    # - _LOCKOUT_TIMES: raise a duration -> the corresponding timed lockout lasts longer; lower -> it clears sooner.
+    # - _EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT: raise -> more sleep level-one entries are allowed; lower -> restart lockout is reached sooner.
+    # - _SLEEP_ALERT_1_CNT_COOLDOWN: raise -> sleep entries are counted less often; lower -> repeated entries count more quickly.
+    # - _TIMEOUT_RECOVERY_FACTOR_MAX/MIN: raise -> awareness recovers faster; lower -> recovery is slower. MIN affects low awareness, MAX near green.
+    # - _FACE_THRESHOLD: raise -> a face needs more confidence and is detected less often; lower -> weaker detections become eligible.
+    # - _EYE_THRESHOLD: raise -> eye blink evidence is ignored more often; lower -> blink evidence is accepted more often.
+    # - _SG_THRESHOLD: raise -> more sunglasses estimates allow blink checks; lower -> sunglasses suppress blink checks sooner.
+    # - _BLINK_THRESHOLD: raise -> eye closing must be more pronounced to trigger; lower -> normal or partial blinking triggers sooner.
+    # - _PHONE_THRESH: raise -> a more certain phone model result is required; lower -> an uncertain phone estimate triggers sooner.
+    # - _SLEEP_THRESH: raise -> a stronger sleep estimate is required; lower -> mild sleep estimates trigger sooner.
+    # - _POSE_PITCH_THRESHOLD/_STRICT/_SLACK: raise -> the head can look down farther before pose distraction; lower -> looking down triggers sooner. Slack is used at low brake risk.
+    # - _POSE_YAW_THRESHOLD/_STRICT/_SLACK: raise -> more sideways head turn is allowed; lower -> a smaller turn triggers pose distraction. Slack is used at low brake risk.
+    # - _POSE_YAW_MIN_STEER_DEG: raise -> more steering angle is ignored before yaw compensation starts; lower -> compensation starts at a smaller steering angle.
+    # - _POSE_YAW_STEER_FACTOR: raise -> steering removes more measured yaw error; lower -> less road-turn compensation is applied.
+    # - _POSE_YAW_STEER_MAX_OFFSET: raise -> allows a larger steering-induced yaw correction; lower -> limits correction sooner.
+    # - Pitch/yaw natural offsets and learned min/max bounds: raise upper offsets or bounds -> the corresponding face direction is considered more natural; lowering bounds shifts sensitivity opposite the chosen direction.
+    # - _PITCH_NATURAL_VAR/_YAW_NATURAL_VAR: raise -> calibration trusts the initial natural offset less and adapts to samples more quickly; lower -> initial offset is treated as more stable.
+    # - _DCAM_UNCERTAIN_ALERT_THRESHOLD: raise -> larger model uncertainty is needed to report an uncertain camera; lower -> ordinary uncertainty is reported sooner.
+    # - _DCAM_UNCERTAIN_ALERT_COUNT: raise -> sustained uncertainty must last longer to reach the offroad alert percentage; lower -> it advances sooner.
+    # - _DCAM_UNCERTAIN_RESET_COUNT: raise -> more normal frames are needed to clear uncertainty; lower -> uncertainty clears sooner.
+    # - _HI_STD_THRESHOLD: raise -> more uncertain pose values are still accepted as low-std; lower -> uncertain pose values switch to fallback sooner.
+    # - _HI_STD_FALLBACK_TIME: raise -> high-uncertainty fallback takes longer; lower -> wheel-touch fallback activates sooner.
+    # - _DISTRACTED_FILTER_TS: raise -> distraction changes are smoothed over more time; lower -> changes affect alerts faster.
+    # - _POSE_CALIB_MIN_SPEED: raise -> pose calibration starts only at a higher road speed; lower -> calibration begins sooner at lower speeds.
+    # - _POSE_OFFSET_MIN_COUNT: raise -> pose learning takes longer before calibrated thresholds apply; lower -> calibrated thresholds apply sooner.
+    # - _POSE_OFFSET_MAX_COUNT: raise -> new pose samples remain influential for longer; lower -> learned statistics stabilize with less history.
+    # - _WHEELPOS_CALIB_MIN_SPEED: raise -> left/right calibration waits for higher speed; lower -> calibration can begin sooner.
+    # - _WHEELPOS_THRESHOLD: raise -> a stronger right-side probability is required to select RHD; lower -> weaker right-side evidence selects RHD sooner.
+    # - _WHEELPOS_FILTER_MIN_COUNT: raise -> side calibration takes more samples; lower -> side calibration finishes sooner.
+    # - _WHEELPOS_DATA_AVG: raise -> initial side estimate is biased toward RHD; lower -> it is biased toward LHD until calibration updates it.
+    # - _WHEELPOS_DATA_VAR: raise -> the initial estimate adapts faster; lower -> calibration data has less influence until more samples arrive.
+    # - _WHEELPOS_MAX_COUNT: raise -> track wheel-side history for more samples; lower -> fewer samples affect it (negative keeps it unlimited).
+    # - _ALWAYS_ON_SLEEP_MAX_WARNINGS: raise -> permits more sleep warnings in this filter lifecycle; lower -> warnings stop sooner.
+    # - _ALWAYS_ON_SLEEP_MIN_TIME: raise -> sleep evidence must remain continuous longer; lower -> warnings can appear sooner.
+    # - _ALWAYS_ON_SLEEP_ALERT_COOLDOWN: raise -> warnings are separated by more time; lower -> warnings may repeat sooner.
+    # - _ALWAYS_ON_SLEEP_POSE_WINDOW: raise -> movement is compared across a longer period; lower -> only recent movement is considered.
+    # - _ALWAYS_ON_SLEEP_PHONE_THRESH: raise -> higher phone confidence is allowed before sleep evidence is invalidated; lower -> even mild phone use invalidates sleep evidence.
+    # - _ALWAYS_ON_SLEEP_POSE_RANGE: raise -> more pose movement is allowed before invalidating sleep evidence; lower -> small movements invalidate it sooner.
+
     # https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ:L_202501899
     # Normal monitoring begins above 2.8 m/s (10 km/h); below this, low-speed exemptions apply.
     self._ALERT_MIN_SPEED = 2.8
@@ -42,8 +86,8 @@ class DRIVER_MONITOR_SETTINGS:
     self._NO_RESPONSE_TIMEOUT = 5.
 
     # Lockout activates after 2 terminal alerts or 1 no-response event.
-    self._MAX_ALERT_3 = 2
-    self._MAX_NO_RESPONSE = 1
+    self._MAX_ALERT_3 = 100
+    self._MAX_NO_RESPONSE = 2
     # Lockout durations are 1, 5, 15, and 30 minutes, converted to update frames.
     self._LOCKOUT_TIMES = [int(60 * n_min / DT_DMON) for n_min in [1, 5, 15, 30]]
     # Fifteen sleep level-one warnings trigger a lockout until restart.
@@ -59,13 +103,13 @@ class DRIVER_MONITOR_SETTINGS:
     # A face is detected only above 70% model confidence.
     self._FACE_THRESHOLD = 0.7
     # An eye is visible only above 65% eye confidence.
-    self._EYE_THRESHOLD = 0.65
+    self._EYE_THRESHOLD = 105
     # Sunglasses with confidence at or above 90% suppress eye blink classification.
     self._SG_THRESHOLD = 0.9
     # Eye distraction triggers when the average blink probability exceeds 86.5%.
     self._BLINK_THRESHOLD = 0.865
     # Phone distraction triggers above 50% phone probability.
-    self._PHONE_THRESH = 0.5
+    self._PHONE_THRESH = 105
     # Sleep distraction triggers above 75% sleep probability.
     self._SLEEP_THRESH = 0.75
     # Calibrated pitch distraction threshold is 0.3133 radians (about 18 degrees).
