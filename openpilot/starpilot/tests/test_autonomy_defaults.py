@@ -41,9 +41,14 @@ class AutonomyDefaultsTests(unittest.TestCase):
 
   def test_drivers_later_choices_are_kept(self):
     self.enroll()
-    (self.namespace / "SpeedLimitController").write_bytes(b"0")
+    (self.namespace / "CurveSpeedController").write_bytes(b"0")
     self.assertEqual(self.enroll(), ())
-    self.assertEqual((self.namespace / "SpeedLimitController").read_bytes(), b"0")
+    self.assertEqual((self.namespace / "CurveSpeedController").read_bytes(), b"0")
+
+  def test_speed_limit_controller_is_not_switched_on(self):
+    self.assertNotIn("SpeedLimitController", enrollment.BOOLEAN_KEYS)
+    self.enroll()
+    self.assertFalse((self.namespace / "SpeedLimitController").exists())
 
   def test_existing_lane_change_choices_are_preserved(self):
     from openpilot.starpilot.lateral.lane_change_preferences import to_value
@@ -70,16 +75,35 @@ class AutonomyDefaultsTests(unittest.TestCase):
 
   def test_stop_offset_set_once(self):
     self.assertTrue(enrollment.enroll_stop_offset(self.params, self.storage))
-    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"-3")
+    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"3")
     (self.namespace / "ForceStopDistanceOffset").write_bytes(b"-5")  # the driver adjusts it later
     self.assertFalse(enrollment.enroll_stop_offset(self.params, self.storage))
     self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"-5")
+
+  def test_backwards_stop_offset_is_corrected(self):
+    (self.namespace / "ForceStopDistanceOffset").write_bytes(b"-3")
+    self.assertTrue(enrollment.enroll_stop_offset(self.params, self.storage))
+    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"3")
+
+  def test_drivers_own_stop_offset_is_kept(self):
+    (self.namespace / "ForceStopDistanceOffset").write_bytes(b"5")
+    self.assertFalse(enrollment.enroll_stop_offset(self.params, self.storage))
+    self.assertEqual((self.namespace / "ForceStopDistanceOffset").read_bytes(), b"5")
+
+  def test_speed_limit_controller_turned_off_once(self):
+    (self.namespace / "SpeedLimitController").write_bytes(b"1")
+    self.assertTrue(enrollment.enroll_set_speed_priority(self.params, self.storage))
+    self.assertEqual((self.namespace / "SpeedLimitController").read_bytes(), b"0")
+    (self.namespace / "SpeedLimitController").write_bytes(b"1")  # the driver turns it back on
+    self.assertFalse(enrollment.enroll_set_speed_priority(self.params, self.storage))
+    self.assertEqual((self.namespace / "SpeedLimitController").read_bytes(), b"1")
 
   def test_manager_enrolls_before_defaults(self):
     manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
     self.assertIn("enroll_autonomy_defaults(params, starpilot_storage_root())", manager)
     self.assertIn("enroll_hidden_speed_limit_sign(params, starpilot_storage_root())", manager)
     self.assertIn("enroll_stop_offset(params, starpilot_storage_root())", manager)
+    self.assertIn("enroll_set_speed_priority(params, starpilot_storage_root())", manager)
 
 
 if __name__ == "__main__":

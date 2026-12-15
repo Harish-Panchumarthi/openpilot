@@ -108,6 +108,23 @@ class LateLightDecisionTests(unittest.TestCase):
     self.assertNotIn('lateLight', classify(replace(ctx, late_light=False), -1.)[1])
 
 
+class LightStopBiasTests(unittest.TestCase):
+  def test_santa_fe_light_stops_move_forward_but_sign_stops_do_not(self):
+    tune = vehicle_tune('HYUNDAI_SANTA_FE_2022')
+    self.assertEqual(tune.light_bias_m, 2.5)
+    plain = replace(tune, light_bias_m=0.)
+    first_light = EnhancedStop().step(frame(0, horizon_m=60.), tune, 0)
+    first_plain = EnhancedStop().step(frame(0, horizon_m=60.), plain, 0)
+    self.assertAlmostEqual(first_light.obstacle_m - first_plain.obstacle_m, 2.5, places=3)
+    sign = {'light': False, 'sign': True}
+    first_sign = EnhancedStop().step(frame(0, horizon_m=60., **sign), tune, 0)
+    first_sign_plain = EnhancedStop().step(frame(0, horizon_m=60., **sign), plain, 0)
+    self.assertEqual(first_sign.obstacle_m, first_sign_plain.obstacle_m)
+
+  def test_other_cars_unchanged(self):
+    self.assertEqual(vehicle_tune('OTHER').light_bias_m, 0.)
+
+
 def StopTune_default():
   return vehicle_tune('HYUNDAI_SANTA_FE_2022')
 
@@ -183,7 +200,7 @@ class SmoothFinishTests(unittest.TestCase):
       for plan in plans:
         if plan.forcing and plan.speed_ceiling_mps not in (None, 0.):
           floor = .5 if tune.distance_control else tune.handoff_m
-          legacy = math.sqrt(2 * MODEL_APPROACH_DECEL * max(0, plan.tracked_distance_m - floor))
+          legacy = math.sqrt(2 * MODEL_APPROACH_DECEL * max(0, plan.tracked_distance_m + tune.light_bias_m - floor))
           self.assertAlmostEqual(plan.speed_ceiling_mps, legacy, msg=vehicle)
           checked += 1
       self.assertGreater(checked, 20, vehicle)

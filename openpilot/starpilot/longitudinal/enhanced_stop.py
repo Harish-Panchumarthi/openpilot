@@ -80,6 +80,9 @@ def approach_ceiling(decel: float, remaining_m: float, taper_m: float = 0.0, fin
 class StopTune:
   handoff_m: float = 6.0
   distance_bias_m: float = 0.0
+  # Extra forward shift for light and model stops only. The light stop distance follows the shortest
+  # model estimate seen on the approach, which lands short on some cars; sign stops keep their line.
+  light_bias_m: float = 0.0
   lead_veto_m: float = 75.0
   jerk_scale: float = 0.32
   reanchor_speed_tolerance: float | None = None
@@ -99,7 +102,8 @@ def vehicle_tune(fingerprint: str) -> StopTune:
   if fingerprint == 'HYUNDAI_ELANTRA_2021':
     return StopTune(lead_veto_m=90.0, jerk_scale=0.8)
   if fingerprint == 'HYUNDAI_SANTA_FE_2022':
-    return StopTune(reanchor_speed_tolerance=0.25, low_speed_hold_mps=2.5)
+    # Drive logs: red-light stops ended ~5.5 m short of the model's line (from 30 m out).
+    return StopTune(reanchor_speed_tolerance=0.25, low_speed_hold_mps=2.5, light_bias_m=2.5)
   return StopTune()
 
 
@@ -441,6 +445,10 @@ class EnhancedStop:
       self.override_until_ns = now + 10_000_000_000
     overridden = now < self.override_until_ns
     offset = max(-20, min(20, offset_ft)) * .3048
+
+    def stop_bias() -> float:
+      light_stop = not (frame.sign or self.sign_confirmed or self.queue_line is not None)
+      return tune.distance_bias_m + (tune.light_bias_m if light_stop else 0.0)
     approach = 0.0
     ceiling = None
     smooth_ceiling = None
@@ -502,7 +510,7 @@ class EnhancedStop:
           self.distance = self.queue_line
         if tune.distance_control and self.stop_requested:
           self.distance = min(self.distance, terminal_distance)
-        effective = self.distance + offset + tune.distance_bias_m
+        effective = self.distance + offset + stop_bias()
         decel = SIGN_APPROACH_DECEL if frame.sign else MODEL_APPROACH_DECEL
         ceiling = math.sqrt(2 * decel * max(0, effective - tune.handoff_m))
         native_stop = ceiling <= .5
@@ -525,7 +533,7 @@ class EnhancedStop:
       self.distance = self.distance_cap = horizon if available else 0.0
       if frame.light and permitted and not curved and not overridden:
         approach = horizon
-        effective = approach + offset + tune.distance_bias_m
+        effective = approach + offset + stop_bias()
         if effective > tune.handoff_m:
           ceiling = math.sqrt(2 * MODEL_APPROACH_DECEL * (effective - tune.handoff_m))
           smooth_ceiling = approach_ceiling(MODEL_APPROACH_DECEL, effective - tune.handoff_m,
@@ -539,14 +547,14 @@ class EnhancedStop:
     stop_length = self.distance if self.forcing else approach
     # The MPC obstacle includes its standing-distance term; adding it at the
     # native boundary avoids moving the actual stop line by that buffer.
-    obstacle = (stop_length * .93 + offset + tune.distance_bias_m
+    obstacle = (stop_length * .93 + offset + stop_bias()
                 if stop_length > 0 and stop_length + max(0.0, offset) > tune.handoff_m else None)
     if tune.distance_control and self.forcing:
-      obstacle = max(0.0,min(self.distance * .93 + offset + tune.distance_bias_m,
-                             (self.distance + offset + tune.distance_bias_m) * .93))
+      obstacle = max(0.0,min(self.distance * .93 + offset + stop_bias(),
+                             (self.distance + offset + stop_bias()) * .93))
     should_stop = self.stop_requested if tune.distance_control else bool(self.forcing and ceiling is not None and ceiling <= .5)
     if tune.distance_handoff and should_stop and not frame.standstill:
-      obstacle = max(0.0, self.distance * .93 + offset + tune.distance_bias_m)
+      obstacle = max(0.0, self.distance * .93 + offset + stop_bias())
     model_approach = (tune.distance_control and self.forcing and model_path and not should_stop and
                       not frame.model_should_stop and not frame.sign and not self.sign_confirmed and
                       not frame.lead_present and self.queue_line is None and offset == 0. and tune.distance_bias_m == 0.)

@@ -3,7 +3,6 @@
 All of these are existing StarPilot settings with their own Settings rows, so the driver can turn
 any of them off again; the marker under StarPilot storage keeps that choice from being undone.
 
-- SpeedLimitController: the set speed follows the detected speed limit (openpilot longitudinal only).
 - CurveSpeedController: slows for curves ahead using learned cornering comfort (openpilot longitudinal).
 - GreenLightAlert / LeadDepartingAlert: chime when the light turns green or the car ahead pulls away.
 - LaneChangePreferences.autoLaneChange: after the driver's turn signal, the lane change starts without a
@@ -23,7 +22,7 @@ from openpilot.starpilot.state_migration import (
 
 MARKER_DIR = "autonomy-defaults-once"
 VERSION = 1
-BOOLEAN_KEYS = ("SpeedLimitController", "CurveSpeedController", "GreenLightAlert", "LeadDepartingAlert")
+BOOLEAN_KEYS = ("CurveSpeedController", "GreenLightAlert", "LeadDepartingAlert")
 
 
 def _lane_change_document(raw):
@@ -83,21 +82,38 @@ def enroll_hidden_speed_limit_sign(params, storage) -> bool:
   return _enroll_value(params, storage, SIGN_MARKER_DIR, SIGN_KEY, b"0")
 
 
-STOP_OFFSET_MARKER_DIR = "stop-offset-3ft-once"
+STOP_OFFSET_MARKER_DIR = "stop-offset-forward-3ft-once"
 STOP_OFFSET_KEY = "ForceStopDistanceOffset"
-STOP_OFFSET_FT = -3
+STOP_OFFSET_FT = 3
+# The default and the earlier port's -3 (which had the sign backwards); any other value is the driver's own.
+STOP_OFFSET_REPLACES = (None, b"0", b"-3")
 
 
 def enroll_stop_offset(params, storage) -> bool:
-  """Stop 3 ft earlier at stop signs and lights, once. True when changed.
+  """Stop 3 ft closer to the line at stop signs and lights, once. True when changed.
 
-  Enhanced Stop (ForceStops) adds this offset to the model's stop point; it does not change how hard the car brakes.
-  Settings > Stop Distance Adjustment still edits it, and the marker keeps the driver's later choice.
+  Enhanced Stop (ForceStops) adds this offset to the model's stop point (positive is farther forward); it does
+  not change how hard the car brakes. Settings > Stop Distance Adjustment still edits it, and the marker keeps
+  the driver's later choice.
   """
-  return _enroll_value(params, storage, STOP_OFFSET_MARKER_DIR, STOP_OFFSET_KEY, str(STOP_OFFSET_FT).encode())
+  return _enroll_value(params, storage, STOP_OFFSET_MARKER_DIR, STOP_OFFSET_KEY, str(STOP_OFFSET_FT).encode(),
+                       replaces=STOP_OFFSET_REPLACES)
 
 
-def _enroll_value(params, storage, marker_name: str, key: str, value: bytes) -> bool:
+SET_SPEED_MARKER_DIR = "speed-limit-controller-off-once"
+SET_SPEED_KEY = "SpeedLimitController"
+
+
+def enroll_set_speed_priority(params, storage) -> bool:
+  """Turn Speed Limit Controller off once so cruise follows the driver's set speed. True when changed.
+
+  The earlier port switched it on; with the speed-limit sign hidden the car then held the detected limit
+  below the set speed with nothing on screen to say why. Settings can switch it back on; the marker keeps that.
+  """
+  return _enroll_value(params, storage, SET_SPEED_MARKER_DIR, SET_SPEED_KEY, b"0")
+
+
+def _enroll_value(params, storage, marker_name: str, key: str, value: bytes, replaces: tuple | None = None) -> bool:
   namespace, storage = Path(params.get_param_path()).absolute(), Path(storage).absolute()
   _outside_params(namespace, storage)
   with _params_lock(namespace):
@@ -113,7 +129,7 @@ def _enroll_value(params, storage, marker_name: str, key: str, value: bytes) -> 
       raw = _read_value(namespace / key)
     except FileNotFoundError:
       raw = None
-    changed = raw != value
+    changed = raw != value and (replaces is None or raw in replaces)
     if changed:
       _atomic_write(namespace / key, value)
     _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "state": "complete"}))
