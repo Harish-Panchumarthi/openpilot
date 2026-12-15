@@ -1126,6 +1126,9 @@ struct ModelDataV2 {
     hardBrakePredicted @7 :Bool;
     laneChangeState @8 :LaneChangeState;
     laneChangeDirection @9 :LaneChangeDirection;
+    # Unresponsive-driver fallback (starpilot/lateral/emergency_pullover.py): 0 idle, 1 moving to the
+    # far-right lane at speed, 2 stopping in lane.
+    emergencyPullover @10 :UInt8;
 
 
     deprecated :group {

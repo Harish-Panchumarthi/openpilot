@@ -48,6 +48,7 @@ from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.starpilot.lateral.adjacent_lane_evidence import MIN_LANE_CHANGE_WIDTH_M, LaneAvailabilityDebouncer, adjacent_lane_available
 from openpilot.starpilot.lateral.lane_change_preferences import LiveLaneChangePolicy
+from openpilot.starpilot.lateral.emergency_pullover import EmergencyPullover, Phase as EmergencyPhase, SignalRight, emergency_policy, right_lane_usable
 from openpilot.starpilot.lateral.auto_lane_change import (
   ClockEpochGuard, auto_evidence, auto_trigger_engaged, paired_clocks_ns, session_policy, steering_capable,
 )
@@ -573,6 +574,8 @@ def main(demo=False):
   DH = DesireHelper(runtime_lane_policy)
   navigation_turn = TurnIntent(params, CP)
   lane_availability = LaneAvailabilityDebouncer()
+  emergency = EmergencyPullover(DT_MDL)
+  blind_spot_available = bool(getattr(CP.deprecated, 'enableBsm', False)) or bool(getattr(CP, 'enableBsm', False))
   lane_status_session = uuid.uuid4().hex
   lane_status_sequence = 0
   loop_timing = ModelLoopTiming(cloudlog.event)
@@ -762,14 +765,33 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       car_state = sm['carState']
+      # Unresponsive driver: move to the far-right lane before openpilot's in-lane stop (emergency_pullover.py).
+      emergency_right_lane = right_lane_usable(modelv2_send.modelV2)
+      previous_emergency_phase = emergency.phase
+      emergency_phase = emergency.update(
+        no_response=bool(sm.valid['driverMonitoringState'] and sm['driverMonitoringState'].noResponseForceDecel),
+        lateral_active=bool(sm['carControl'].latActive and auto_vehicle_capable),
+        blind_spot_available=blind_spot_available, speed_mps=float(car_state.vEgo),
+        lane_change_min_speed_mps=DH.lane_change_speed(), right_lane=emergency_right_lane,
+        lane_change_active=DH.lane_change_state == log.LaneChangeState.laneChangeStarting)
+      emergency_moving = emergency_phase == EmergencyPhase.MOVING_RIGHT
+      if emergency_moving:
+        if previous_emergency_phase != EmergencyPhase.MOVING_RIGHT:
+          DH.auto_signal_blocked = False
+          DH.last_signal_direction = log.LaneChangeDirection.none
+          DH.prev_one_blinker = False
+        car_state = SignalRight(car_state)
       direction = -1 if car_state.leftBlinker and not car_state.rightBlinker else (1 if car_state.rightBlinker and not car_state.leftBlinker else 0)
       mono_now_ns, boot_now_ns, clock_skew_ns = paired_clocks_ns()
       runtime_lane_policy = refresh_lane_change_policy(lane_preferences, DH, car_state, mono_now_ns, auto_vehicle_capable)
+      if emergency_moving:
+        runtime_lane_policy = DH.policy = emergency_policy(runtime_lane_policy)
       auto_ready = (runtime_lane_policy.auto_lane_change and direction != 0 and
                     lane_clock_guard.ready(sm, mono_now_ns, boot_now_ns, clock_skew_ns) and
                     auto_evidence(sm, modelv2_send.modelV2, direction, runtime_lane_policy.minimum_lane_width_m,
                                   now_mono_ns=mono_now_ns, now_boot_ns=boot_now_ns,
-                                  model_valid=bool(modelv2_send.valid), vehicle_capable=auto_vehicle_capable))
+                                  model_valid=bool(modelv2_send.valid), vehicle_capable=auto_vehicle_capable) and
+                    (not emergency_moving or emergency_right_lane))
       signal_turn = navigation_turn.signal_model.observe(
         sm, modelv2_send.modelV2, model_ns=int(modelv2_send.logMonoTime), now_ns=mono_now_ns, now_boot_ns=boot_now_ns,
         valid=bool(modelv2_send.valid), enabled=bool(turn_supported and navigation_turn.steering_capable and
@@ -777,14 +799,17 @@ def main(demo=False):
         clock_skew_ns=clock_skew_ns, lane_change_state=DH.lane_change_state)
       engaged = bool(sm['carControl'].latActive)
       manual_lane_available = lane_availability.update(direction != 0 and adjacent_lane_available(
-        modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M)), direction)
+        modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M)) and
+        (not emergency_moving or emergency_right_lane), direction)
       DH.update(car_state, lane_change_available and sm['carControl'].latActive, lane_change_prob,
                 auto_evidence=auto_ready, engaged=auto_trigger_engaged(sm, runtime_lane_policy,
                   openpilot_longitudinal=bool(CP.openpilotLongitudinalControl), now_mono_ns=mono_now_ns),
-                navigation_turn=signal_turn, route_turn=matching_turn_signal(sm, mono_now_ns, supported=navigation_turn.automatic_turn_enabled),
+                navigation_turn=signal_turn and not emergency_moving,
+                route_turn=not emergency_moving and matching_turn_signal(sm, mono_now_ns, supported=navigation_turn.automatic_turn_enabled),
                 lane_available=manual_lane_available, lane_pending=lane_availability.pending)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+      modelv2_send.modelV2.meta.emergencyPullover = int(emergency_phase)
 
       phase = {"manualRequired": StatusPhase.MANUAL_REQUIRED, "waitingForDelay": StatusPhase.WAITING_FOR_DELAY,
                "laneUnavailable": StatusPhase.LANE_UNAVAILABLE, "blindspotBlocked": StatusPhase.BLINDSPOT_BLOCKED,

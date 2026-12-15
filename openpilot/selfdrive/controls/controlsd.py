@@ -64,6 +64,7 @@ from openpilot.starpilot.lateral.lane_change_smoothing import LaneChangeSmoother
 from openpilot.starpilot.lateral.auto_lane_change import paired_clocks_ns
 from openpilot.starpilot.lateral.lane_runtime import LaneCenteringHost, runtime_supported as lane_runtime_supported
 from openpilot.starpilot.lateral.keep_right import KeepRightController, KeepRightInput
+from openpilot.starpilot.lateral.emergency_pullover import hold_speed as emergency_hold_speed
 from openpilot.starpilot.lateral.live_preferences import LiveSteeringPreferences
 from openpilot.starpilot.lateral.torque_runtime import TorqueHost, runtime_enabled as torque_runtime_enabled
 from openpilot.starpilot.feature_capabilities import lateral_supported
@@ -1008,7 +1009,12 @@ class Controls:
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
-    cs.forceDecel = bool(self.sm['driverMonitoringState'].noResponseForceDecel or (self.sm['selfdriveState'].state == State.softDisabling))
+    no_response = bool(self.sm['driverMonitoringState'].noResponseForceDecel)
+    # Unresponsive driver: the model process first moves the car to the far-right lane at speed
+    # (starpilot/lateral/emergency_pullover.py); openpilot's in-lane stop follows.
+    moving_right = emergency_hold_speed(no_response, int(self.sm['modelV2'].meta.emergencyPullover),
+                                        bool(self.sm.alive['modelV2'] and self.sm.valid['modelV2']))
+    cs.forceDecel = bool((no_response and not moving_right) or (self.sm['selfdriveState'].state == State.softDisabling))
 
     # trigger the car's stock driver monitoring escalation
     CC.driverMonitoringEscalation = cs.forceDecel
