@@ -26,6 +26,7 @@ class Phase(IntEnum):
   LANE_UNAVAILABLE = 2
   BLINDSPOT_BLOCKED = 3
   NO_LANE = 4  # signal on, but no adjacent lane: a nudge will not start a change
+  NO_LANE_WAITING = 5  # no lane yet; the change starts by itself once one is detected while the signal stays on
 
 
 class Direction(IntEnum):
@@ -107,7 +108,8 @@ def decode(raw_value: bytes) -> LaneChangeStatus | None:
 
 def fresh_for_model(status: LaneChangeStatus | None, model, now_mono_ns: int, recv_mono_ns: int,
                     last_sequence: int = -1, last_session: str = "", message_mono_ns: int | None = None) -> bool:
-  if status is None or (status.phase not in (Phase.MANUAL_REQUIRED, Phase.NO_LANE) and not status.engaged) or not 0 <= now_mono_ns - status.observed_mono_time_ns <= 100_000_000:
+  if (status is None or (status.phase not in (Phase.MANUAL_REQUIRED, Phase.NO_LANE, Phase.NO_LANE_WAITING) and not status.engaged) or
+      not 0 <= now_mono_ns - status.observed_mono_time_ns <= 100_000_000):
     return False
   if not 0 <= now_mono_ns - recv_mono_ns <= 100_000_000 or now_mono_ns > status.valid_until_mono_time_ns:
     return False
@@ -135,7 +137,8 @@ def alert_wording(status: LaneChangeStatus | None, model, now_mono_ns: int, recv
   return {Phase.MANUAL_REQUIRED: None,
           Phase.LANE_UNAVAILABLE: ("Automatic Change Unavailable", "Steer to confirm when safe"),
           Phase.BLINDSPOT_BLOCKED: ("Car Detected in Blindspot", ""),
-          Phase.NO_LANE: ("No Lane Detected", "Lane change blocked")}[status.phase]
+          Phase.NO_LANE: ("No Lane Detected", "Steer once to change lanes when a lane appears"),
+          Phase.NO_LANE_WAITING: ("No Lane Detected", "Waiting; will change lanes when a lane appears")}[status.phase]
 
 
 def countdown_wording(status: LaneChangeStatus) -> tuple[str, str]:

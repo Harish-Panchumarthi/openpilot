@@ -48,7 +48,12 @@ class NoLaneTests(unittest.TestCase):
     self.assertEqual(nudge_right(False).lane_change_state, log.LaneChangeState.preLaneChange)
 
   def test_missing_lane_is_reported_to_the_driver(self):
-    self.assertEqual(nudge_right(False).auto_status, "noLane")
+    self.assertEqual(nudge_right(False).auto_status, "noLaneWaiting")  # the nudge is kept for when a lane appears
+    helper = DesireHelper(LaneChangePolicy())
+    helper.update(car(), True, 1.)
+    for _ in range(3):
+      helper.update(car(rightBlinker=True), True, 1., lane_available=False)
+    self.assertEqual(helper.auto_status, "noLane")  # signal only: a nudge is still needed
     self.assertEqual(nudge_right(True).auto_status, "manualRequired")
     # A car in the blind spot is the more urgent message.
     self.assertEqual(nudge_right(False, rightBlindspot=True).auto_status, "blindspotBlocked")
@@ -57,7 +62,48 @@ class NoLaneTests(unittest.TestCase):
     from openpilot.starpilot.lateral import lane_change_status_wire as wire
     status = wire.LaneChangeStatus("s", 1, 7, 100, 1_000, 2_000, wire.Phase.NO_LANE, wire.Direction.RIGHT, False, False)
     frame = SimpleNamespace(frameId=7, timestampEof=100, meta=SimpleNamespace(laneChangeDirection="right"))
-    self.assertEqual(wire.alert_wording(status, frame, 1_050, 1_050), ("No Lane Detected", "Lane change blocked"))
+    self.assertEqual(wire.alert_wording(status, frame, 1_050, 1_050),
+                     ("No Lane Detected", "Steer once to change lanes when a lane appears"))
+    waiting = wire.LaneChangeStatus("s", 1, 7, 100, 1_000, 2_000, wire.Phase.NO_LANE_WAITING, wire.Direction.RIGHT, False, False)
+    self.assertEqual(wire.alert_wording(waiting, frame, 1_050, 1_050),
+                     ("No Lane Detected", "Waiting; will change lanes when a lane appears"))
+
+  def test_waits_for_the_lane_after_a_nudge(self):
+    helper = nudge_right(False)
+    signal = car(rightBlinker=True)  # hands off the wheel, signal still on
+    for _ in range(40):
+      helper.update(signal, True, 1., lane_available=False)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)
+    helper.update(signal, True, 1., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
+
+  def test_waiting_still_respects_the_blind_spot(self):
+    helper = nudge_right(False)
+    helper.update(car(rightBlinker=True, rightBlindspot=True), True, 1., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)
+    helper.update(car(rightBlinker=True), True, 1., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
+
+  def test_signal_off_forgets_the_nudge(self):
+    helper = nudge_right(False)
+    helper.update(car(), True, 1.)
+    for _ in range(3):
+      helper.update(car(rightBlinker=True), True, 1., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)  # a new signal needs a new nudge
+    helper = nudge_right(False)
+    helper.update(car(leftBlinker=True), True, 1., lane_available=True)  # other direction
+    self.assertNotEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
+
+  def test_automatic_lane_change_waits_for_the_lane(self):
+    helper = DesireHelper(LaneChangePolicy(auto_lane_change=True))
+    helper.update(car(), True, 1., engaged=True)
+    signal = car(rightBlinker=True)
+    for _ in range(60):
+      helper.update(signal, True, 1., auto_evidence=False, engaged=True, lane_available=False)
+    self.assertEqual((helper.lane_change_state, helper.auto_status), (log.LaneChangeState.preLaneChange, "noLaneWaiting"))
+    for _ in range(int(helper.policy.auto_delay_s / DT_MDL) + 2):
+      helper.update(signal, True, 1., auto_evidence=True, engaged=True, lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
 
   def test_faint_outer_line_beside_the_road_edge_is_a_shoulder(self):
     frame = model()

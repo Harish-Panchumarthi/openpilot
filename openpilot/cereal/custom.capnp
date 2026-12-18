@@ -1106,6 +1106,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
       laneUnavailable @2;
       blindspotBlocked @3;
       noLane @4;
+      noLaneWaiting @5;  # no lane yet; the change starts by itself once one is detected (signal still on)
     }
 
     enum Direction {

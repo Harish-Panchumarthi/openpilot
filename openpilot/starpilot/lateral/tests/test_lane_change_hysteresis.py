@@ -87,13 +87,13 @@ class DesireHelperHysteresisTests(unittest.TestCase):
   def test_single_true_frame_does_not_start_a_lane_change(self):
     states = self.run_frames([False, True, False, False])
     self.assertTrue(all(state != STARTING for state, _ in states))
-    self.assertEqual(states[-1], (PRE, "noLane"))
+    self.assertEqual(states[-1], (PRE, "noLaneWaiting"))  # the held nudge waits for a confirmed lane
 
   def test_flickering_lane_holds_no_lane_text(self):
     states = self.run_frames([False] + [True, False] * (2 * N))
     self.assertTrue(all(state != STARTING for state, _ in states))
     # The first signal frame only enters preLaneChange; every later frame keeps one message.
-    self.assertEqual({status for _, status in states[1:]}, {"noLane"})
+    self.assertEqual({status for _, status in states[1:]}, {"noLaneWaiting"})
 
   def test_clear_lane_starts_after_confirmation_without_flashing_no_lane(self):
     states = self.run_frames([True] * (N + 1))

@@ -26,6 +26,8 @@ class DesireHelper:
     self.auto_signal_blocked = False
     self.last_signal_direction = LaneChangeDirection.none
     self.auto_status = "manualRequired"
+    # A nudge while no lane was detected: kept while this signal stays on, so the change starts once a lane is.
+    self.nudge_armed = False
 
   @property
   def auto_remaining_s(self) -> float:
@@ -66,6 +68,8 @@ class DesireHelper:
       not one_blinker or not lateral_active or not engaged or
       (self.last_signal_direction not in (LaneChangeDirection.none, signal_direction))):
       self.auto_signal_blocked = True
+    if signal_direction != self.last_signal_direction:
+      self.nudge_armed = False
     self.last_signal_direction = signal_direction
     self.auto_status = "manualRequired"
     # only count steering presses that start after engaging, so a wheel held through engage can't start a lane change
@@ -117,8 +121,11 @@ class DesireHelper:
           self.auto_status = "waitingForDelay" if auto_evidence and not self.auto_signal_blocked else "laneUnavailable"
         # Tell the driver why a nudge is ignored instead of the usual "steer to confirm" prompt.
         # While a new signal's lane is still being confirmed, keep quiet rather than flash "No Lane".
+        if torque_applied and not lane_available:
+          self.nudge_armed = True
         if not blindspot_detected and not lane_available and not lane_pending and not auto_ready:
-          self.auto_status = "noLane"
+          auto_waits = self.policy.auto_lane_change and engaged and not self.auto_signal_blocked
+          self.auto_status = "noLaneWaiting" if (self.nudge_armed or auto_waits) else "noLane"
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
@@ -127,7 +134,7 @@ class DesireHelper:
           self.pre_lane_change_timer = 0.0
         # No lane, no lane change: a driver nudge does not override this, since signaling toward a
         # shoulder or a turn-off would otherwise steer the car out of the road.
-        elif ((torque_applied and lane_available) or auto_ready) and not blindspot_detected and \
+        elif (((torque_applied or self.nudge_armed) and lane_available) or auto_ready) and not blindspot_detected and \
             not (self.policy.one_per_signal and self.lane_change_performed):
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
@@ -149,6 +156,8 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
     self.prev_pocket = bool(pocket and one_blinker and lateral_active)
+    if self.lane_change_state != LaneChangeState.preLaneChange:
+      self.nudge_armed = False
 
     self.desire = log.Desire.none
     if self.lane_change_state == LaneChangeState.laneChangeStarting:
