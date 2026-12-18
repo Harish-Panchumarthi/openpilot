@@ -28,6 +28,19 @@ CURB_LANE_MIN_WIDTH_M = 3.0
 CURB_LANE_MAX_WIDTH_M = 4.5
 CURB_LANE_MIN_INNER_PROB = 0.5
 CURB_LANE_MAX_EDGE_STD = 0.5
+# A turn pocket that opens just ahead: the left-turn bay before an intersection, or a right-turn lane that
+# branches off. Beside the car there is no lane yet, so the window median above never sees it. It counts once
+# its full width is about to arrive, so the car waits in its lane with the signal on and moves over as the
+# pocket opens, not across the taper or the line before it.
+POCKET_MAX_SPEED = 20.0  # m/s, about 45 mph
+POCKET_MIN_LINE_PROB = 0.5  # the dividing line and the pocket's outer line are both clearly painted
+POCKET_LEAD_S = 1.5  # full width at most this far ahead in travel time (lateral motion starts slowly)
+POCKET_LEAD_MIN_M = 10.0
+POCKET_MIN_LENGTH_S = 2.5  # then full width for this long, so it is a lane and not a widening or an ending merge
+POCKET_MIN_LENGTH_M = 30.0
+POCKET_STEP_M = 2.0
+POCKET_SEARCH_M = 100.0
+POCKET_DETECT_M = 70.0  # how far ahead an opening pocket is recognized (turn-pocket mode, before it is reachable)
 
 
 def _points(line):
@@ -62,6 +75,74 @@ def _window_m(speed: float | None) -> float:
   if speed is None:
     return WINDOW_UNKNOWN_SPEED_M
   return min(WINDOW_MAX_M, max(WINDOW_MIN_M, speed * WINDOW_SECONDS))
+
+
+def _opening_pocket(inner_points, outer_points, edge_points, speed: float, minimum_width_m: float,
+                    reach_m: float | None = None) -> float | None:
+  """Distance at which a lane that is too narrow beside the car reaches full width and then stays that way.
+
+  None unless it opens within `reach_m` (default: about 1.5 s of travel) and is seen full width long enough.
+  """
+  lead = max(POCKET_LEAD_MIN_M, speed * POCKET_LEAD_S) if reach_m is None else reach_m
+  length = max(POCKET_MIN_LENGTH_M, speed * POCKET_MIN_LENGTH_S)
+  horizon = min(POCKET_SEARCH_M, inner_points[0][-1], outer_points[0][-1], edge_points[0][-1])
+
+  def full(x):
+    inner_y = _at(inner_points, x)
+    width, edge_width = abs(inner_y - _at(outer_points, x)), abs(inner_y - _at(edge_points, x))
+    if not (math.isfinite(width) and math.isfinite(edge_width)):
+      raise ValueError("non-finite lane geometry")
+    return width >= minimum_width_m and edge_width >= width  # the road edge lies beyond the pocket
+
+  if full(WINDOW_START_M):
+    return None  # already a lane beside the car: the window check decides
+  x = WINDOW_START_M + POCKET_STEP_M
+  while x <= lead and not full(x):
+    x += POCKET_STEP_M
+  if x > lead or x + length > horizon:
+    return None  # opens too far ahead (wait for it), or not seen far enough to know it is a lane
+  opening, end = x, x + length
+  while x <= end:
+    if not full(x):
+      return None
+    x += POCKET_STEP_M
+  return opening
+
+
+def _lane_geometry(model, direction: int):
+  """(inner, outer, edge) points and indices for the side, or None when the frame is unusable."""
+  inner, outer, edge = ((1, 0, 0) if direction == -1 else (2, 3, 1))
+  if (len(model.laneLines) != 4 or len(model.roadEdges) != 2 or len(model.laneLineProbs) != 4 or
+      len(model.laneLineStds) != 4 or len(model.roadEdgeStds) != 2):
+    return None
+  if (not all(math.isfinite(value) and 0 <= value <= 1 for value in model.laneLineProbs) or
+      not all(math.isfinite(value) and value >= 0 for value in list(model.laneLineStds) + list(model.roadEdgeStds))):
+    return None
+  points = _points(model.laneLines[inner]), _points(model.laneLines[outer]), _points(model.roadEdges[edge])
+  if any(p is None for p in points):
+    return None
+  return (*points, inner, outer, edge)
+
+
+def opening_pocket_distance(model, direction: int, minimum_width_m: float) -> float | None:
+  """Distance ahead (m) where a turn pocket on the signalled side reaches full width, or None.
+
+  Only for a painted pocket at city speed that is not yet beside the car; see the POCKET_* constants.
+  """
+  try:
+    if direction not in (-1, 1) or not math.isfinite(minimum_width_m):
+      return None
+    geometry = _lane_geometry(model, direction)
+    speed = _speed(model)
+    if geometry is None or speed is None or speed > POCKET_MAX_SPEED:
+      return None
+    inner_points, outer_points, edge_points, inner, outer, _ = geometry
+    if model.laneLineProbs[inner] < POCKET_MIN_LINE_PROB or model.laneLineProbs[outer] < POCKET_MIN_LINE_PROB:
+      return None
+    return _opening_pocket(inner_points, outer_points, edge_points, speed, max(minimum_width_m, MIN_LANE_CHANGE_WIDTH_M),
+                           reach_m=POCKET_DETECT_M)
+  except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+    return None
 
 
 def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bool:
@@ -107,7 +188,12 @@ def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bo
     # A barely-seen outer line next to the road edge is usually a shoulder, not a lane.
     elif faint_outer and edge_width < width + FAINT_LINE_EDGE_MARGIN_M:
       width = 0.0
-    return width >= minimum_width_m
+    if width >= minimum_width_m:
+      return True
+    return (speed is not None and speed <= POCKET_MAX_SPEED and
+            model.laneLineProbs[inner] >= POCKET_MIN_LINE_PROB and model.laneLineProbs[outer] >= POCKET_MIN_LINE_PROB and
+            _opening_pocket(inner_points, outer_points, edge_points, speed,
+                            max(minimum_width_m, MIN_LANE_CHANGE_WIDTH_M)) is not None)
   except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
     return False
 

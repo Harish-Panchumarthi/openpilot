@@ -17,6 +17,7 @@ class DesireHelper:
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
     self.prev_one_blinker = False
+    self.prev_pocket = False
     self.prev_steering_pressed = False
     self.steering_pressed = False
     self.lane_change_performed = False
@@ -40,8 +41,14 @@ class DesireHelper:
             (self.lane_change_state == LaneChangeState.preLaneChange or
              (self.lane_change_state == LaneChangeState.off and not self.prev_one_blinker)))
 
+  def pocket_lane_change_speed(self):
+    # Turn-pocket mode (starpilot/lateral/turn_pocket.py): the signal means "into the pocket first", so the
+    # 20 mph turn-signal-guidance floor does not apply; the driver's own minimum and 10 mph still do.
+    from openpilot.starpilot.lateral.turn_pocket import POCKET_MIN_SPEED_MPS
+    return max(MINIMUM_SPEED_MPS, self.policy.minimum_speed_mps, POCKET_MIN_SPEED_MPS)
+
   def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, engaged=False, navigation_turn=False, route_turn=False,
-             lane_available=True, lane_pending=False):
+             lane_available=True, lane_pending=False, pocket=False):
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     if not carstate.leftBlinker and not carstate.rightBlinker:
@@ -57,7 +64,7 @@ class DesireHelper:
     # only count steering presses that start after engaging, so a wheel held through engage can't start a lane change
     self.steering_pressed = bool(lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed))
     self.prev_steering_pressed = bool(carstate.steeringPressed)
-    below_lane_change_speed = v_ego < self.lane_change_speed()
+    below_lane_change_speed = v_ego < (self.pocket_lane_change_speed() if pocket else self.lane_change_speed())
 
     if not self.policy.enabled or not lateral_active or below_lane_change_speed or self.lane_change_timer > LANE_CHANGE_TIME_MAX:
       self.lane_change_state = LaneChangeState.off
@@ -69,7 +76,10 @@ class DesireHelper:
         self.lane_change_state = LaneChangeState.off
         self.lane_change_direction = LaneChangeDirection.none
         self.pre_lane_change_timer = 0.0
-      if (self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and
+      # Turn-pocket mode starting under a signal that is already on counts as the signal's start: it begins after
+      # the signal (it needs the pocket in view), and the signal alone below 20 mph would have meant a turn.
+      fresh_signal = not self.prev_one_blinker or (pocket and not self.prev_pocket)
+      if (self.lane_change_state == LaneChangeState.off and one_blinker and fresh_signal and
           not below_lane_change_speed and (route_turn or not navigation_turn) and not (self.policy.one_per_signal and self.lane_change_performed)):
         self.lane_change_state = LaneChangeState.preLaneChange
         self.lane_change_timer = 0.0
@@ -131,6 +141,7 @@ class DesireHelper:
             self.lane_change_direction = LaneChangeDirection.none
 
     self.prev_one_blinker = one_blinker and lateral_active
+    self.prev_pocket = bool(pocket and one_blinker and lateral_active)
 
     self.desire = log.Desire.none
     if self.lane_change_state == LaneChangeState.laneChangeStarting:

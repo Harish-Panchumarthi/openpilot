@@ -46,7 +46,10 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.starpilot.lateral.adjacent_lane_evidence import MIN_LANE_CHANGE_WIDTH_M, LaneAvailabilityDebouncer, adjacent_lane_available
+from openpilot.starpilot.lateral.adjacent_lane_evidence import (
+  MIN_LANE_CHANGE_WIDTH_M, LaneAvailabilityDebouncer, adjacent_lane_available, opening_pocket_distance,
+)
+from openpilot.starpilot.lateral.turn_pocket import TurnPocketEntry
 from openpilot.starpilot.lateral.lane_change_preferences import LiveLaneChangePolicy
 from openpilot.starpilot.lateral.emergency_pullover import EmergencyPullover, Phase as EmergencyPhase, SignalRight, emergency_policy, right_lane_usable
 from openpilot.starpilot.lateral.auto_lane_change import (
@@ -585,6 +588,8 @@ def main(demo=False):
   DH = DesireHelper(runtime_lane_policy)
   navigation_turn = TurnIntent(params, CP)
   lane_availability = LaneAvailabilityDebouncer()
+  turn_pocket = TurnPocketEntry()
+  pocket_active = False
   emergency = EmergencyPullover(DT_MDL)
   blind_spot_available = bool(getattr(CP.deprecated, 'enableBsm', False)) or bool(getattr(CP, 'enableBsm', False))
   lane_status_session = uuid.uuid4().hex
@@ -633,6 +638,8 @@ def main(demo=False):
     desire = navigation_turn.select(sm, time.monotonic_ns(), DH.desire,
                                      supported=turn_supported, model_stop=bool(prev_action.shouldStop),
                                      waiting_for_lane=DH.waiting_for_lane(sm["carState"]))
+    if pocket_active:
+      desire = DH.desire  # moving into a turn pocket first: no turn request until the car is in it
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -815,12 +822,17 @@ def main(demo=False):
       manual_lane_available = lane_availability.update(direction != 0 and adjacent_lane_available(
         modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M)) and
         (not emergency_moving or emergency_right_lane), direction)
+      pocket_seen = (not emergency_moving and direction != 0 and opening_pocket_distance(
+        modelv2_send.modelV2, direction, max(runtime_lane_policy.minimum_lane_width_m, MIN_LANE_CHANGE_WIDTH_M)) is not None)
       DH.update(car_state, lane_change_available and sm['carControl'].latActive, lane_change_prob,
                 auto_evidence=auto_ready, engaged=auto_trigger_engaged(sm, runtime_lane_policy,
                   openpilot_longitudinal=bool(CP.openpilotLongitudinalControl), now_mono_ns=mono_now_ns),
-                navigation_turn=signal_turn and not emergency_moving,
+                navigation_turn=signal_turn and not emergency_moving and not pocket_active,
                 route_turn=not emergency_moving and matching_turn_signal(sm, mono_now_ns, supported=navigation_turn.automatic_turn_enabled),
-                lane_available=manual_lane_available, lane_pending=lane_availability.pending)
+                lane_available=manual_lane_available,
+                lane_pending=lane_availability.pending or (pocket_active and not manual_lane_available),
+                pocket=pocket_active)
+      pocket_active = turn_pocket.update(direction, pocket_seen, manual_lane_available, DH.lane_change_state)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.emergencyPullover = int(emergency_phase)
