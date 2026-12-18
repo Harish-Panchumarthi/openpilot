@@ -329,16 +329,16 @@ class WarningSettingsTests(unittest.TestCase):
     self.assertTrue(parking_supported(NS(carFingerprint=CAR.HYUNDAI_SANTA_FE_2022)))
     self.assertFalse(parking_supported(NS(carFingerprint=CAR.HYUNDAI_SONATA)))
 
-  def test_stop_sign_setting_registered_default_off(self):
+  def test_stop_sign_setting_registered_default_on(self):
     from pathlib import Path
     from openpilot.starpilot.car.hyundai.driver_prompt_settings import KEYS
     from openpilot.starpilot.ui.feature_defaults import BOOL_DEFAULTS
     from openpilot.starpilot.ui.vehicle_bool import VEHICLE_BOOL_KEYS, confirmation_question
     self.assertIn(STOP_SIGN_KEY, KEYS)
     self.assertIn(STOP_SIGN_KEY, VEHICLE_BOOL_KEYS)
-    self.assertIs(BOOL_DEFAULTS[STOP_SIGN_KEY], False)
+    self.assertIs(BOOL_DEFAULTS[STOP_SIGN_KEY], True)  # switched on once at startup (autonomy_defaults)
     header = (Path(__file__).resolve().parents[4] / "common" / "params_keys.h").read_text()
-    self.assertIn('{"StockStopSignAlerts", {PERSISTENT, BOOL, "0"}}', header)
+    self.assertIn('{"StockStopSignAlerts", {PERSISTENT, BOOL, "1"}}', header)
     import sys
     # panda_wake_feature loads libusb at import; only its LABELS table is consulted here.
     with patch.dict(sys.modules, {'openpilot.starpilot.ui.panda_wake_feature': NS(LABELS={})}):

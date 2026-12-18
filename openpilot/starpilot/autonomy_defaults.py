@@ -70,6 +70,23 @@ def enroll_autonomy_defaults(params, storage) -> tuple[str, ...]:
     return tuple(changed)
 
 
+CUSTOM_MARKER_DIR = "custom-features-on-once"
+# The port's own features that shipped off by default. Each still checks its car and conditions at runtime
+# (eligible classic-CAN cars, factory cruise only), so switching one on never activates it where it doesn't
+# apply. All are advisory except EnhancedStopSmoothFinish, which only starts braking a little earlier for a
+# gentler last few meters (the stopping point does not change). UnverifiedDashboardSpeedLimit stays opt-in:
+# turning it on means accepting a "not verified for this car" warning, which only the driver can do.
+CUSTOM_KEYS = ("PassingAssist", "StockStopSignAlerts", "RearSeatBeltAlerts", "VoiceAlerts", "EnhancedStopSmoothFinish")
+
+
+def enroll_custom_features(params, storage) -> tuple[str, ...]:
+  """Switch the port's opt-in features on once per settings namespace. Keys this call changed.
+
+  Settings can turn any of them off again; the marker keeps that choice.
+  """
+  return tuple(key for key in CUSTOM_KEYS if _enroll_value(params, storage, f"{CUSTOM_MARKER_DIR}/{key}", key, b"1"))
+
+
 SIGN_MARKER_DIR = "speed-limit-sign-off-once"
 SIGN_KEY = "ShowSpeedLimits"
 

@@ -106,5 +106,43 @@ class AutonomyDefaultsTests(unittest.TestCase):
     self.assertIn("enroll_set_speed_priority(params, starpilot_storage_root())", manager)
 
 
+class CustomFeatureDefaultsTests(unittest.TestCase):
+  def setUp(self):
+    temporary = tempfile.TemporaryDirectory()
+    self.addCleanup(temporary.cleanup)
+    root = Path(temporary.name)
+    self.namespace = root / "params" / "d"
+    self.namespace.mkdir(parents=True)
+    self.params = FilesystemParams(self.namespace)
+    self.storage = root / "storage"
+
+  def enroll(self):
+    return enrollment.enroll_custom_features(self.params, self.storage)
+
+  def test_fresh_install_switches_every_custom_feature_on(self):
+    self.assertEqual(self.enroll(), enrollment.CUSTOM_KEYS)
+    for key in enrollment.CUSTOM_KEYS:
+      self.assertEqual((self.namespace / key).read_bytes(), b"1")
+
+  def test_drivers_later_choice_is_kept(self):
+    self.enroll()
+    (self.namespace / "VoiceAlerts").write_bytes(b"0")
+    self.assertEqual(self.enroll(), ())
+    self.assertEqual((self.namespace / "VoiceAlerts").read_bytes(), b"0")
+
+  def test_settings_defaults_match(self):
+    from openpilot.starpilot.ui.feature_defaults import BOOL_DEFAULTS
+    header = (Path(__file__).resolve().parents[2] / "common" / "params_keys.h").read_text()
+    for key in enrollment.CUSTOM_KEYS:
+      self.assertIs(BOOL_DEFAULTS[key], True)
+      self.assertIn(f'{{"{key}", {{PERSISTENT, BOOL, "1"}}}}', header)
+
+  def test_speed_limit_choices_are_not_touched(self):
+    self.enroll()
+    for key in ("SpeedLimitController", "ShowSpeedLimits", "UnverifiedDashboardSpeedLimit"):
+      self.assertNotIn(key, enrollment.CUSTOM_KEYS)
+      self.assertFalse((self.namespace / key).exists())
+
+
 if __name__ == "__main__":
   unittest.main()

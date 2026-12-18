@@ -111,11 +111,11 @@ class RearBeltPromptTests(unittest.TestCase):
           out = prompts.update(sm, CS, engaged=False, now_ns=now, cp=None)
       self.assertEqual(out, expected)
 
-  def test_setting_registered_default_off(self):
+  def test_setting_registered_default_on(self):
     from pathlib import Path
     from openpilot.starpilot.ui.feature_defaults import BOOL_DEFAULTS
     from openpilot.starpilot.ui.vehicle_bool import VEHICLE_BOOL_KEYS
     self.assertIn(KEY, VEHICLE_BOOL_KEYS)
-    self.assertIs(BOOL_DEFAULTS[KEY], False)
+    self.assertIs(BOOL_DEFAULTS[KEY], True)  # switched on once at startup (autonomy_defaults)
     header = (Path(__file__).resolve().parents[4] / "common" / "params_keys.h").read_text()
-    self.assertIn('{"RearSeatBeltAlerts", {PERSISTENT, BOOL, "0"}}', header)
+    self.assertIn('{"RearSeatBeltAlerts", {PERSISTENT, BOOL, "1"}}', header)
