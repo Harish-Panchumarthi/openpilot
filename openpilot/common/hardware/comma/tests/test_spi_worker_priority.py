@@ -127,7 +127,7 @@ class TestSpiWorkerPriority(unittest.TestCase):
         events.amplifier.assert_called_once_with(device)
         events.gpio_init.assert_called_once_with("fan", True)
         events.gpio_set.assert_called_once_with("fan", True)
-        expected = [call(1, "msm_vidc"), call(1, "i2c_geni"), call(5, "fts_ts"),
+        expected = [call(2, "msm_vidc"), call(2, "i2c_geni"), call(5, "fts_ts"),
                     call(5, "msm_drm"), call(3, "spi_geni")]
         if device == "tici":
           expected += [call(3, "xhci-hcd:usb3"), call(3, "xhci-hcd:usb1")]
