@@ -5,7 +5,8 @@ from openpilot.starpilot.car.volkswagen.preferences import MUTE_CLUSTER_TAKEOVER
 VEHICLE_BOOL_KEYS = frozenset((MUTE_CLUSTER_TAKEOVER, "KonaRadarTesting", "AlphaLongitudinalEnabled", "SubaruAvhStartup", "SubaruStopStartOff", "SubaruSNG",
                               "SubaruRedneckCruise", "RedneckCruise", "SLCCruiseAdjustments", "ToyotaEnhancedBsm", "ToyotaDashDistanceSync",
                               "GMPedalLongitudinal", "DisableOpenpilotLongitudinal", "LongPitch", "VoltSNG", "SNGHack", "GMAutoHold", "VoltOnePedalMode",
-                              "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "PassingAssist", "ParkingSensorAlerts", "BrakeToStopAlerts",
+                              "TeslaCoopSteering", "TeslaAOLDisengageOnBrake", "TeslaSpeedSync", "TeslaParkOffroad", "PassingAssist", "ParkingSensorAlerts",
+                              "BrakeToStopAlerts",
                               "SharpCurveAlerts", "TrafficStoppedAlerts", "StockStopSignAlerts", "ManualStopAlerts",
                               "RearSeatBeltAlerts", "VoiceAlerts", "UnverifiedDashboardSpeedLimit",
                               "RemoteStartBootsComma", "HKGRemoteStartBootsComma", "IgnoreIgnitionLine", "TeslaWakeOnCAN"))
@@ -66,6 +67,8 @@ def confirmation_question(request):
     return f"{verb} Tesla cooperative steering after the next startup? Light steering input adjusts the assisted steering angle within its limits."
   if request.key == "TeslaAOLDisengageOnBrake":
     return f"{verb} disarming Always On Lateral with the brake after the next startup? This applies with either Tesla harness."
+  if request.key == "TeslaParkOffroad":
+    return f"{verb} Go Offroad in Park?"
   if request.key == "TeslaSpeedSync":
     return (f"{verb} Comma can set speed on Tesla dashboard? While it is on, StarPilot keeps its own set speed and scrolls the " +
             "Tesla's set speed to match it.")

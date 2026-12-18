@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 
-DISPLAY_VERSION = "1.0.17"
+DISPLAY_VERSION = "1.0.18"
 
 
 def read_display_version(root: str) -> str:
