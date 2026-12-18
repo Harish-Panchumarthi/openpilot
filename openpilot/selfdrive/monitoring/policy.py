@@ -40,6 +40,7 @@ class DRIVER_MONITOR_SETTINGS:
     # - _BLINK_THRESHOLD: raise -> eye closing must be more pronounced to trigger; lower -> normal or partial blinking triggers sooner.
     # - _PHONE_THRESH: raise -> a more certain phone model result is required; lower -> an uncertain phone estimate triggers sooner.
     # - _SLEEP_THRESH: raise -> a stronger sleep estimate is required; lower -> mild sleep estimates trigger sooner.
+    # - _SLEEP_AWARENESS_DECAY_FACTOR: raise -> sleep reaches the warnings sooner; 1 -> sleep counts like any other distraction. Never below 1.
     # - _POSE_PITCH_THRESHOLD/_STRICT/_SLACK: raise -> the head can look down farther before pose distraction; lower -> looking down triggers sooner. Slack is used at low brake risk.
     # - _POSE_YAW_THRESHOLD/_STRICT/_SLACK: raise -> more sideways head turn is allowed; lower -> a smaller turn triggers pose distraction. Slack is used at low brake risk.
     # - _POSE_YAW_MIN_STEER_DEG: raise -> more steering angle is ignored before yaw compensation starts; lower -> compensation starts at a smaller steering angle.
@@ -112,6 +113,8 @@ class DRIVER_MONITOR_SETTINGS:
     self._PHONE_THRESH = 105
     # Sleep distraction triggers above 75% sleep probability.
     self._SLEEP_THRESH = 0.75
+    # Certain sleep drains awareness twice as fast, so the unresponsive warnings come in half the time.
+    self._SLEEP_AWARENESS_DECAY_FACTOR = 2.
     # Calibrated pitch distraction threshold is 0.3133 radians (about 18 degrees).
     self._POSE_PITCH_THRESHOLD = 0.3133
     # A slightly permissive pitch threshold is used when disengagement risk is low.
@@ -552,10 +555,19 @@ class DriverMonitoring:
       self._reset_awareness()
       return
 
+    # Certain distraction requires filtered probability above 0.63 plus clear category and face.
+    certainly_distracted = self.driver_distraction_filter.x > 0.63 and self.driver_distracted and self.face_detected
+    # Missing or uncertain face is treated as potentially distracted.
+    maybe_distracted = self.is_model_uncertain or not self.face_detected
+
+    # Certain sleep drains awareness faster (never slower) than other distraction.
+    sleeping = certainly_distracted and self.distracted_types['sleep']
+    distraction_step = self.step_change * (max(1., self.settings._SLEEP_AWARENESS_DECAY_FACTOR) if sleeping else 1.)
+
     # Snapshot awareness before this frame, and predict whether one step will reach level one/red.
     awareness_prev = self.awareness
-    _reaching_alert_1 = self.awareness - self.step_change <= self.threshold_alert_1
-    _reaching_alert_3 = self.awareness - self.step_change <= 0
+    _reaching_alert_1 = self.awareness - distraction_step <= self.threshold_alert_1
+    _reaching_alert_3 = self.awareness - distraction_step <= 0
     # Low speed exempts the first reaching-level-one countdown.
     lowspeed_exemption = lowspeed and _reaching_alert_1
     # Always-on disengaged mode exempts terminal depletion when reaching red.
@@ -578,15 +590,10 @@ class DriverMonitoring:
       if self.awareness > self.threshold_alert_2:
         return
 
-    # Certain distraction requires filtered probability above 0.63 plus clear category and face.
-    certainly_distracted = self.driver_distraction_filter.x > 0.63 and self.driver_distracted and self.face_detected
-    # Missing or uncertain face is treated as potentially distracted.
-    maybe_distracted = self.is_model_uncertain or not self.face_detected
-
     if certainly_distracted or maybe_distracted:
       # Count distraction unless low-speed red is exempt or always-on disengaged red is exempt.
       if not (lowspeed_exemption or always_on_exemption):
-        self.awareness = max(self.awareness - self.step_change, -0.1)
+        self.awareness = max(self.awareness - distraction_step, -0.1)
 
     # At awareness zero or below, the terminal alert requires disengagement.
     if self.awareness <= 0.:

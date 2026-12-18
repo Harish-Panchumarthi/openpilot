@@ -282,6 +282,17 @@ class TestMonitoring(OpenpilotTestCase):
       assert self.sleep_alert_frames == [400]
       assert dm.always_on_sleep_filter.frames == 201
 
+  def test_engaged_sleep_reaches_warnings_sooner(self):
+    sleep = make_msg(True)
+    sleep.leftDriverData.sleepProb = .9
+    frames = int(TEST_TIMESPAN / DT_DMON)
+    sleep_levels, dm = self._run_seq([sleep] * frames, always_false, always_true, always_false)
+    s = dm.settings
+    for level, timeout in ((1, s._VISION_POLICY_ALERT_1_TIMEOUT), (2, s._VISION_POLICY_ALERT_2_TIMEOUT), (3, s._VISION_POLICY_ALERT_3_TIMEOUT)):
+      assert sleep_levels.index(level) * DT_DMON <= timeout * 0.6
+    lowspeed_levels, _ = self._run_seq([sleep] * frames, always_false, always_true, always_true)
+    assert max(lowspeed_levels) == 0  # the low-speed exemption is kept
+
   def test_sleep_l1_lockout_until_restart(self):
     sleep = make_msg(True)
     sleep.leftDriverData.sleepProb = .9

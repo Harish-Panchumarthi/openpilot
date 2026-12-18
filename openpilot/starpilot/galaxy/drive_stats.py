@@ -197,8 +197,9 @@ class DriveStatsOwner:
   def __init__(self, root: Path | None = None, store: Path | None = None, history: DriveHistory | None = None,
                analyzer: Callable | None = None, permitted: Callable[[], bool] | None = None,
                clock: Callable[[], float] | None = None, monotonic: Callable[[], float] | None = None,
-               metric: Callable[[], bool] | None = None):
+               metric: Callable[[], bool] | None = None, clips=None):
     self.root = Path(root) if root is not None else None
+    self.clips = clips  # moment_clips on a comma: queue and report review-moment clips
     self.store = Path(store) if store is not None else galaxy_storage_root() / 'drive-stats.json'
     self.history = history if history is not None else DriveHistory(self.root, max_segments_per_route=MAX_STATS_SEGMENTS_PER_ROUTE,
                                                                     max_segments=MAX_ROOT_ENTRIES)
@@ -232,6 +233,14 @@ class DriveStatsOwner:
     self._legacy_totals = {}
     self._load()
     self._import_legacy()
+
+  def _with_clips(self, record):
+    if self.clips is not None and record.get('moments'):
+      try:
+        record['moments'] = [{**moment, **status} for moment, status in zip(record['moments'], self.clips.statuses(record['moments']), strict=True)]
+      except Exception:
+        pass
+    return record
 
   def _load(self):
     try:
@@ -480,6 +489,11 @@ class DriveStatsOwner:
                     'durationSeconds', 'engagedSeconds', 'engagedPercent', 'aolSeconds', 'aolPercent', 'model',
                     'distractedMoments', 'unresponsiveMoments', 'complete', 'reason', 'segmentCount')}
           record['moments'] = result.get('moments') or []
+          if self.clips is not None and record['moments']:
+            try:
+              self.clips.queue_moment_clips(record['moments'], end_time=record.get('endTime'))
+            except Exception:
+              pass  # clips are a convenience; never fail a drive's analysis over one
           record['partial'] = result.get('partial', False)
           record['ignored'] = bool(existing and existing.get('ignored'))
           record['analysisVersion'] = result.get('analysisVersion', ANALYSIS_VERSION)
@@ -692,7 +706,7 @@ class DriveStatsOwner:
                                                        self.clock() - f['firstAt'] >= MAX_RETRY_AGE_SECONDS}
                                       for key, f in self._failures.items()],
                          'scanIncomplete': self._scan_incomplete},
-            'totals': totals, 'pastWeek': past_week, 'week': week_result, 'lastDrive': public(last_drive) if last_drive is not None else None,
+            'totals': totals, 'pastWeek': past_week, 'week': week_result, 'lastDrive': self._with_clips(public(last_drive)) if last_drive is not None else None,
             'recentDrives': [public(r) for r in recent[:RECENT_LIMIT]], 'records': records, 'models': models,
             'coverage': {'scope': 'analyzedLocalRoutes', 'timezone': timezone, 'partialHistory': True,
                          'scanIncomplete': self._scan_incomplete, 'scanned': self._scanned,

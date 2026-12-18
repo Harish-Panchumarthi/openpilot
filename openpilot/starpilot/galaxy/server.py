@@ -96,7 +96,7 @@ def forget_app_keys(address):
 
 # Video and files never cross the Galaxy tunnel; remote replay video uses replay_channel.py.
 LOCAL_ONLY_ROUTES = ('/api/replay/media', '/api/replay/export-', '/api/recordings/route/', '/api/recordings/media/',
-                     '/api/recordings/files/', '/api/recordings/logs/', '/api/recordings/action', '/api/recordings/delete-videos')
+                     '/api/recordings/files/', '/api/recordings/logs/', '/api/moment-clips/', '/api/recordings/action', '/api/recordings/delete-videos')
 
 
 def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashes=None, software=None, maps=None, models=None, settings=None,
@@ -354,8 +354,9 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
           # Use the effective device lifecycle, including Force Offroad.
           authority.allowed()  # Refresh paired clocks and the existing evidence snapshot.
           return params.get_bool('IsOffroad') and authority.effective() is False
+        from openpilot.starpilot.galaxy import moment_clips
         drive_stats_source = DriveStatsOwner(root=history.root, permitted=analysis_allowed,
-                                             metric=lambda: params.get_bool('IsMetric'))
+                                             metric=lambda: params.get_bool('IsMetric'), clips=moment_clips)
       server.drive_stats_source = drive_stats_source
       return drive_stats_source
 
@@ -1427,6 +1428,16 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
           self.json(404, {'error': 'Drive logs unavailable; download individual segment logs'})
         else:
           self.send_recording(lease, 'application/x-tar')
+      elif path.startswith('/api/moment-clips/'):
+        if not self.require_session():
+          return
+        from openpilot.starpilot.galaxy.moment_clips import ClipLease
+        try:
+          lease = ClipLease(unquote(path.removeprefix('/api/moment-clips/')))
+        except (OSError, ValueError):
+          self.json(404, {'error': 'Clip not ready'})
+        else:
+          self.send_recording(lease, 'video/mp4')
       elif path.startswith('/api/recordings/files/'):
         if not self.require_session():
           return

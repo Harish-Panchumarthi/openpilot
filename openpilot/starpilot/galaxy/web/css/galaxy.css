@@ -1016,6 +1016,7 @@ background: var(--glass-bg-hover);
 .gx-home__moments { margin-top: var(--sp-3); }
 .gx-home__moments h3 { font-size: var(--fs-sm); margin: 0 0 var(--sp-2); }
 .gx-home__moments ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.gx-home__moment-clip { width: 100%; max-width: 32rem; border-radius: var(--radius-sm, 8px); background: #000; }
 .gx-home__moments li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .gx-home__analysis { width: fit-content; margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--surface-container-high); color: var(--text-muted); }
 .gx-home__totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }

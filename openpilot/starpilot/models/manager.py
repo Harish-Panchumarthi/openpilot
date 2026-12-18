@@ -44,6 +44,9 @@ SHIPPED_MODELS = Path(__file__).resolve().parents[2] / "selfdrive/modeld/models"
 DOM_CATALOG_PATH = Path(__file__).with_name("catalog-dom-v25.json")
 DOM_CATALOG_SHA256 = "363dd6d29182186bdaf6a32f0cd6f0bbf7d7720ee77cfd1538e3b82b874d2821"
 MODEL_RUNNER_REVISION = 2
+# Models compiled on this comma (scripts/install_upstream_model.py). A separate file, so a catalog refresh never drops them;
+# its artifacts are still checked against the hash recorded when they were built and validated.
+LOCAL_CATALOG = "local-catalog.json"
 RUNTIME_ARTIFACT_KEYS = {"min_runner_revision", "artifact_format", "artifact_sha256", "artifact_size",
                          "artifact_chunk_count", "conversion_provenance", "validation"}
 
@@ -207,12 +210,26 @@ def dom_laboratory_catalog() -> dict[str, dict]:
 
 
 
+def local_catalog(root: Path = ROOT) -> dict[str, dict]:
+  path = root / LOCAL_CATALOG
+  try:
+    if path.is_symlink() or not path.is_file():
+      return {}
+    rows = validate_manifest(read_json(path))
+  except (OSError, ValueError, TypeError):
+    return {}
+  return {mid: {**row, "local": True} for mid, row in rows.items()
+          if mid not in BY_ID and "artifact_sha256" in row and not row.get("uses_external_gpu")}
+
+
 def catalog(root: Path = ROOT) -> dict[str, dict]:
   base = validate_manifest(read_json(CATALOG_PATH))
   try:
     base.update(validate_manifest(read_json(root / "catalog.json")))
   except (OSError, ValueError, TypeError):
     pass
+  # a published model always wins over a local build with the same ID
+  base.update({mid: row for mid, row in local_catalog(root).items() if mid not in base})
   base[DEFAULT_SMALL]["name"] = BY_ID[DEFAULT_SMALL].name
   for mid, artifact in dom_laboratory_catalog().items():
     if mid in base and 'amd' not in base[mid].get('accelerator_artifacts', {}):
@@ -645,7 +662,8 @@ class ModelManager:
     with self.lock:
       from openpilot.starpilot.models.laboratory import configuration
       # Reuse only the display metadata. Actions and artifact checks still read live state.
-      identities = MODEL_RUNNER_REVISION, tuple(_document_identity(path) for path in (CATALOG_PATH, self.root / "catalog.json", DOM_CATALOG_PATH))
+      identities = MODEL_RUNNER_REVISION, tuple(_document_identity(path) for path in (CATALOG_PATH, self.root / "catalog.json",
+                                                                                       self.root / LOCAL_CATALOG, DOM_CATALOG_PATH))
       if identities != getattr(self, "_display_identities", None):
         self._display_entries = catalog(self.root)
         self._display_identities = identities
@@ -662,18 +680,19 @@ class ModelManager:
       for mid, row in entries.items():
         installed, checking = self._snapshot_installed(mid, row)
         requires_gpu = bool(row.get("uses_external_gpu"))
-        published = "artifact_sha256" in row
+        local = row.get("local") is True
+        published = "artifact_sha256" in row and not local
         models.append({"value": mid, "label": row["name"], "version": row["version"], "series": row.get("series", ""),
                        "released": row.get("released", ""), "communityFavorite": bool(row.get("community_favorite")),
                        "upstreamMaster": row.get("op_master") is True,
                        "userFavorite": mid in prefs["userFavorites"], "blacklisted": mid in prefs["blacklistedModels"],
                        "installed": installed, "checking": checking,
-                       "builtin": mid == DEFAULT_SMALL,
+                       "builtin": mid == DEFAULT_SMALL, "local": local,
                        "requiresGpu": requires_gpu, "gpuAvailable": gpu or not requires_gpu, "small": not requires_gpu,
                        "selectable": onnx_sha256(row) is not None if requires_gpu and jetlink_big else installed,
                        "downloadAvailable": published, "artifactSize": row.get("artifact_size", 0),
                        "unavailableReason": "" if installed else "Checking artifact" if checking else
-                       "Download required" if published else f"{GENERATION} download not published"})
+                       "Download required" if published else "Rebuild on this comma" if local else f"{GENERATION} download not published"})
       count = sum(bool(row["installed"]) for row in models)
       return {"schemaVersion": 1, "models": models, "activeSmallModel": prefs["small"], "activeBigModel": active_big,
               "jetlinkBig": jetlink_big, "bigNoneLabel": big_none, "laboratory": configuration(self.root),
@@ -878,7 +897,8 @@ class ModelManager:
       entries = catalog(self.root)
       variant = payload.get("variant", "standard")
       ids = [payload["model"]] if action == "download" else [mid for mid, row in entries.items()
-            if "artifact_sha256" in row and (not row.get("uses_external_gpu") or self.gpu_present() or payload.get("allowGpuWithoutGpu"))]
+            if "artifact_sha256" in row and not row.get("local") and
+            (not row.get("uses_external_gpu") or self.gpu_present() or payload.get("allowGpuWithoutGpu"))]
       if action != "refresh_manifest":
         variants = {mid: ('standard', 'amd') if variant == 'amd' and 'artifact_sha256' in entries[mid] else (variant,) for mid in ids}
         pending = [mid for mid in ids if any(not self._installed(mid, entries, current) for current in variants[mid])]
@@ -902,6 +922,8 @@ class ModelManager:
   def _download(self, mid: str, entry: dict, variant: str = "standard") -> None:
     if "artifact_sha256" not in entry:
       raise ModelError("This model is not available for this software version yet")
+    if entry.get("local") is True:
+      raise ModelError("This model was built on this comma; run scripts/install_upstream_model.py again to rebuild it")
     destination = artifact_path(mid, self.root, variant)
     destination.parent.mkdir(parents=True, exist_ok=True)
     size, chunks = entry["artifact_size"], entry["artifact_chunk_count"]

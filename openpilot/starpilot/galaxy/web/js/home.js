@@ -78,7 +78,10 @@ export function driveMoments(moments) {
       if (item.segmentNumber > 0 && item.driveSeconds - item.segmentNumber * 60 < 10) {
         segments.unshift(item.segment.replace(/--\d+$/, `--${item.segmentNumber - 1}`))
       }
+      const clip = typeof item.clip === "string" && /^moment-[0-9a-f-]+-\d+-[A-Za-z]+\.mp4$/.test(item.clip) ? item.clip : null
       return { kind: item.kind, label: MOMENT_LABELS[item.kind], at: clock(item.driveSeconds),
+        clip: clip && item.clipStatus === "ready" ? `./api/moment-clips/${clip}` : null,
+        clipPending: Boolean(clip) && (item.clipStatus === "queued" || item.clipStatus === "encoding"),
         logs: segments.map(segment => ({ segment, rlog: `./api/recordings/files/${segment}/rlog.zst`, qlog: `./api/recordings/files/${segment}/qlog.zst` })) }
     })
 }
@@ -256,6 +259,8 @@ export const Home = {
               <h3>Moments to review</h3>
               <ul><li v-for="(item, index) in driving.last.moments" :key="index">
                 <span><strong>{{ item.at }}</strong> {{ item.label }}</span>
+                <video v-if="item.clip" class="gx-home__moment-clip" :src="item.clip" controls playsinline muted preload="metadata"></video>
+                <span v-else-if="item.clipPending" class="gx-home__subtle"><i class="bi bi-film"></i> Clip will be ready after parking</span>
                 <span><template v-for="log in item.logs" :key="log.segment"><a class="gx-btn gx-btn--tonal" :href="log.rlog" download><i class="bi bi-download"></i> Log {{ log.segment.split("--").pop() }}</a> <a class="gx-home__subtle" :href="log.qlog" download>qlog</a> </template></span>
               </li></ul>
             </div>
