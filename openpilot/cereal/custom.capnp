@@ -1098,6 +1098,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
     direction @9 :Direction;
     autoConfigured @10 :Bool;
     engaged @11 :Bool;
+    autoRemainingDs @12 :UInt8;  # tenths of a second until an automatic lane change starts (waitingForDelay)
 
     enum Phase {
       manualRequired @0;

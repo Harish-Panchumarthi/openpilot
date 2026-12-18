@@ -71,7 +71,9 @@ from openpilot.starpilot.feature_runtime import enabled as feature_enabled
 from openpilot.starpilot.car.volkswagen.aol import known_mqb_park_pause, mqb_esc_off_lateral_only, mqb_esc_state_current
 from openpilot.starpilot.nostalgia import LONGITUDINAL_ONLY_EVENTS, aol_no_entry, paddle_cancel, physical_cancel, saved_enabled as nostalgia_saved_enabled
 from openpilot.starpilot.lateral.low_speed_advisory import LowSpeedAdvisory, advisory_eligible
-from openpilot.starpilot.lateral.lane_change_status_wire import alert_wording, decode as decode_lane_status, fresh_for_model
+from openpilot.starpilot.lateral.lane_change_status_wire import (
+  alert_wording, countdown_chime, decode as decode_lane_status, fresh_for_model,
+)
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.starpilot.car.toyota.gap_personality import admitted_personality, enabled as dashboard_gap_enabled
@@ -1435,6 +1437,8 @@ class SelfdriveD:
         continue
       replacement = copy(alert)
       replacement.alert_text_1, replacement.alert_text_2 = wording
+      if valid_status and countdown_chime(status):
+        replacement.audible_alert = log.SelfdriveState.AudibleAlert.prompt  # held: soundd plays it once
       alerts[index] = replacement
     if not hasattr(self, 'force_stop_hold_alert'):
       self.force_stop_hold_alert = HoldAlertState()

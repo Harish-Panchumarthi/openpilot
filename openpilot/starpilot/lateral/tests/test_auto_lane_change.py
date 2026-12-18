@@ -12,9 +12,11 @@ import openpilot.cereal.messaging as messaging
 from openpilot.starpilot.lateral.adjacent_lane_evidence import adjacent_lane_available
 from openpilot.starpilot.lateral.auto_lane_change import ClockEpochGuard, auto_evidence, session_policy, steering_capable
 from openpilot.starpilot.lateral.lane_change_preferences import LaneChangePolicy, decode as decode_policy
+from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.starpilot.lateral.lane_change_status_wire import (
-  Direction, LaneChangeStatus, Phase, alert_wording, decode, encode, encode_optional, fresh_for_model,
+  Direction, LaneChangeStatus, Phase, alert_wording, countdown_chime, decode, encode, encode_optional, fresh_for_model,
 )
 
 
@@ -251,7 +253,11 @@ class TestAutoLaneChange(unittest.TestCase):
     self.assertEqual(alert_wording(None, frame, 1_050_000_000, 1_020_000_000),
                      ("Lane Change Pending", "Check surroundings"))
     self.assertEqual(alert_wording(status, frame, 1_050_000_000, 1_020_000_000),
-                     ("Automatic Lane Change Pending", "Check surroundings; steer to confirm now"))
+                     ("Auto Lane Change Left", "Check surroundings; steer to go now"))
+    counting = LaneChangeStatus(*[getattr(status, f) for f in status.__dataclass_fields__][:-1], 17)
+    self.assertEqual(decode(encode(counting)), counting)
+    self.assertEqual(alert_wording(counting, frame, 1_050_000_000, 1_020_000_000),
+                     ("Auto Lane Change Left in 1.7 s", "Check surroundings; steer to go now"))
     self.assertIsNone(alert_wording(replace_status_phase(status, Phase.MANUAL_REQUIRED),
                                     frame, 1_050_000_000, 1_020_000_000))
     aol_manual = LaneChangeStatus(status.producer_session_id, status.sequence, status.model_frame_id,
@@ -327,6 +333,48 @@ def replace_status_phase(status, phase):
                           status.model_timestamp_eof_ns, status.observed_mono_time_ns,
                           status.valid_until_mono_time_ns, phase, status.direction,
                           status.auto_configured, status.engaged)
+
+
+class CountdownTests(unittest.TestCase):
+  def test_counts_down_from_the_signal_and_restarts_when_the_lane_is_lost(self):
+    helper = DesireHelper(LaneChangePolicy(auto_lane_change=True))
+    self.assertEqual(helper.policy.auto_delay_s, 1.0)
+    signal = SimpleNamespace(vEgo=30., leftBlinker=True, rightBlinker=False, steeringPressed=False, steeringTorque=0.,
+                             leftBlindspot=False, rightBlindspot=False, standstill=False)
+    helper.update(signal, True, 0., auto_evidence=True, engaged=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)
+    self.assertEqual(helper.auto_remaining_s, 0.)  # countdown starts on the next frame
+    seen = []
+    for _ in range(int(1.0 / DT_MDL) + 2):
+      helper.update(signal, True, 0., auto_evidence=True, engaged=True)
+      seen.append(helper.auto_remaining_s)
+      if helper.lane_change_state != log.LaneChangeState.preLaneChange:
+        break
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
+    self.assertAlmostEqual(seen[0], 1.0 - DT_MDL)
+    self.assertEqual(seen, sorted(seen, reverse=True))
+    self.assertEqual(helper.auto_remaining_s, 0.)
+
+    helper = DesireHelper(LaneChangePolicy(auto_lane_change=True))
+    for _ in range(10):
+      helper.update(signal, True, 0., auto_evidence=True, engaged=True)
+    self.assertLess(helper.auto_remaining_s, .7)
+    helper.update(signal, True, 0., auto_evidence=False, engaged=True)  # lane no longer clear: no countdown
+    self.assertEqual((helper.auto_status, helper.auto_remaining_s), ("laneUnavailable", 0.))
+    blocked = SimpleNamespace(**{**vars(signal), "leftBlindspot": True})
+    helper.update(blocked, True, 0., auto_evidence=True, engaged=True)
+    self.assertEqual((helper.auto_status, helper.auto_remaining_s), ("blindspotBlocked", 0.))
+    helper.update(signal, True, 0., auto_evidence=True, engaged=True)
+    self.assertAlmostEqual(helper.auto_remaining_s, 1.0 - DT_MDL)  # starts over
+
+  def test_chime_only_for_the_countdown(self):
+    status = LaneChangeStatus("s", 1, 1, 1, 1, 1, Phase.WAITING_FOR_DELAY, Direction.RIGHT, True, True, 25)
+    self.assertTrue(countdown_chime(status))
+    self.assertFalse(countdown_chime(None))
+    for phase in (Phase.MANUAL_REQUIRED, Phase.LANE_UNAVAILABLE, Phase.BLINDSPOT_BLOCKED, Phase.NO_LANE):
+      self.assertFalse(countdown_chime(replace_status_phase(status, phase)))
+    with self.assertRaises(ValueError):
+      encode(LaneChangeStatus("s", 1, 1, 1, 1, 1, Phase.WAITING_FOR_DELAY, Direction.RIGHT, True, True, 256))
 
 
 if __name__ == "__main__":

@@ -27,6 +27,13 @@ class DesireHelper:
     self.last_signal_direction = LaneChangeDirection.none
     self.auto_status = "manualRequired"
 
+  @property
+  def auto_remaining_s(self) -> float:
+    """Seconds until the automatic lane change starts, while it is counting down; 0 otherwise."""
+    if self.lane_change_state != LaneChangeState.preLaneChange or self.auto_status != "waitingForDelay":
+      return 0.0
+    return max(0.0, self.policy.auto_delay_s - self.pre_lane_change_timer)
+
   @staticmethod
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right

@@ -25,7 +25,7 @@ class LaneChangePolicy:
   minimum_speed_mps: float = DEFAULT_SPEED_MPS
   one_per_signal: bool = True
   auto_lane_change: bool = False
-  auto_delay_s: float = 1.0
+  auto_delay_s: float = 1.0  # automatic lane change counts down this long after the signal (shown on screen)
   minimum_lane_width_m: float = DEFAULT_LANE_WIDTH_M
   close_gap: bool = False
   close_gap_seconds: float = 0.75

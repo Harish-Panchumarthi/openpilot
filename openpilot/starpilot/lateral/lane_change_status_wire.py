@@ -17,6 +17,7 @@ KIND = 3
 VERSION = 1
 MAX_BYTES = 512
 MAX_WORDS = (MAX_BYTES - 8) // 8
+MAX_REMAINING_DS = 255
 
 
 class Phase(IntEnum):
@@ -45,6 +46,7 @@ class LaneChangeStatus:
   direction: Direction
   auto_configured: bool
   engaged: bool
+  auto_remaining_ds: int = 0  # tenths of a second until the automatic change starts (WAITING_FOR_DELAY only)
 
 
 def _valid(value: LaneChangeStatus) -> bool:
@@ -53,7 +55,8 @@ def _valid(value: LaneChangeStatus) -> bool:
           0 < value.model_timestamp_eof_ns < 2**64 and
           0 < value.observed_mono_time_ns <= value.valid_until_mono_time_ns < 2**64 and
           type(value.phase) is Phase and type(value.direction) is Direction and
-          type(value.auto_configured) is bool and type(value.engaged) is bool)
+          type(value.auto_configured) is bool and type(value.engaged) is bool and
+          type(value.auto_remaining_ds) is int and 0 <= value.auto_remaining_ds <= MAX_REMAINING_DS)
 
 
 def encode(value: LaneChangeStatus) -> bytes:
@@ -65,7 +68,7 @@ def encode(value: LaneChangeStatus) -> bytes:
     modelTimestampEofNs=value.model_timestamp_eof_ns,
     observedMonoTimeNs=value.observed_mono_time_ns, validUntilMonoTimeNs=value.valid_until_mono_time_ns,
     phase=int(value.phase), direction=int(value.direction),
-    autoConfigured=value.auto_configured, engaged=value.engaged)
+    autoConfigured=value.auto_configured, engaged=value.engaged, autoRemainingDs=value.auto_remaining_ds)
   raw = msg.to_bytes()
   if len(raw) > MAX_BYTES:
     raise ValueError("lane-change status exceeds wire bound")
@@ -96,7 +99,7 @@ def decode(raw_value: bytes) -> LaneChangeStatus | None:
       result = LaneChangeStatus(str(msg.producerSessionId), int(msg.sequence), int(msg.modelFrameId),
                                 int(msg.modelTimestampEofNs), int(msg.observedMonoTimeNs),
                                 int(msg.validUntilMonoTimeNs), Phase(int(msg.phase.raw)), Direction(int(msg.direction.raw)),
-                                bool(msg.autoConfigured), bool(msg.engaged))
+                                bool(msg.autoConfigured), bool(msg.engaged), int(msg.autoRemainingDs))
       return result if _valid(result) else None
   except (ValueError, OverflowError, RuntimeError, UnicodeDecodeError, capnp.KjException):
     return None
@@ -127,8 +130,22 @@ def alert_wording(status: LaneChangeStatus | None, model, now_mono_ns: int, recv
   if not fresh_for_model(status, model, now_mono_ns, recv_mono_ns, last_sequence, last_session, message_mono_ns):
     return "Lane Change Pending", "Check surroundings"
   assert status is not None
+  if status.phase == Phase.WAITING_FOR_DELAY:
+    return countdown_wording(status)
   return {Phase.MANUAL_REQUIRED: None,
-          Phase.WAITING_FOR_DELAY: ("Automatic Lane Change Pending", "Check surroundings; steer to confirm now"),
           Phase.LANE_UNAVAILABLE: ("Automatic Change Unavailable", "Steer to confirm when safe"),
           Phase.BLINDSPOT_BLOCKED: ("Car Detected in Blindspot", ""),
           Phase.NO_LANE: ("No Lane Detected", "Lane change blocked")}[status.phase]
+
+
+def countdown_wording(status: LaneChangeStatus) -> tuple[str, str]:
+  """Automatic lane change counting down after the driver's signal; the change still waits for a clear lane."""
+  side = "Left" if status.direction == Direction.LEFT else "Right"
+  if status.auto_remaining_ds <= 0:
+    return f"Auto Lane Change {side}", "Check surroundings; steer to go now"
+  return f"Auto Lane Change {side} in {status.auto_remaining_ds / 10:.1f} s", "Check surroundings; steer to go now"
+
+
+def countdown_chime(status: LaneChangeStatus | None) -> bool:
+  """The countdown alert chimes once (soundd plays a held prompt a single time)."""
+  return status is not None and status.phase == Phase.WAITING_FOR_DELAY

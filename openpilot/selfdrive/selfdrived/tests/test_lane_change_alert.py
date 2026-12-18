@@ -87,14 +87,15 @@ class TestLaneChangeAlert(unittest.TestCase):
                                    Phase.MANUAL_REQUIRED, Direction.LEFT, True, False)
     self.assertEqual(self._run_alert(encode(aol_manual)).alert_text_1, original)
     waiting = LaneChangeStatus("session", 2, 77, 10_000_000_000, 1_000_000_000, 1_100_000_000,
-                               Phase.WAITING_FOR_DELAY, Direction.LEFT, True, True)
+                               Phase.WAITING_FOR_DELAY, Direction.LEFT, True, True, 10)
     changed = self._run_alert(encode(waiting))
     self.assertEqual((changed.alert_text_1, changed.alert_text_2),
-                     ("Automatic Lane Change Pending", "Check surroundings; steer to confirm now"))
+                     ("Auto Lane Change Left in 1.0 s", "Check surroundings; steer to go now"))
     self.assertEqual(stock.alert_text_1, original)
     self.assertEqual((changed.alert_type, changed.event_type), ("preLaneChangeLeft/warning", ET.WARNING))
-    self.assertEqual((changed.priority, changed.alert_size, changed.duration, changed.audible_alert),
-                     (stock.priority, stock.alert_size, stock.duration, stock.audible_alert))
+    self.assertEqual((changed.priority, changed.alert_size, changed.duration),
+                     (stock.priority, stock.alert_size, stock.duration))
+    self.assertEqual(changed.audible_alert, log.SelfdriveState.AudibleAlert.prompt)  # the countdown chimes once
     critical = copy(changed)
     critical.alert_type = "critical/warning"
     critical.priority = Priority.HIGH
