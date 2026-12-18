@@ -45,7 +45,8 @@ def _finite(value, minimum=0.0):
   return float(value)
 
 
-MOMENT_KINDS = frozenset(('takeoverBrake', 'takeoverSteer', 'disengaged', 'collisionWarning', 'noLane', 'lateStop'))
+MOMENT_KINDS = frozenset(('takeoverBrake', 'takeoverSteer', 'disengaged', 'collisionWarning', 'noLane', 'lateStop',
+                          'blindspotBlocked', 'laneEnds'))
 
 
 def _valid_moments(value: object) -> bool:

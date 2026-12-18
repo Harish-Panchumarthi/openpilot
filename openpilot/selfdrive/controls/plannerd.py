@@ -397,7 +397,9 @@ def starpilot_main():
     subscribed_services.append('starpilotRadarState')
   optional_slc = slc_lifecycle.source_services() if slc_available else []
   from openpilot.starpilot.car.tesla.follow_dial import capable as follow_dial_capable
-  if (force_stop_owner is not None or drive_mode_capable(CP) or follow_dial_capable(CP)) and 'starpilotCarState' not in optional_slc:
+  from openpilot.starpilot.longitudinal.wet_road import capable as wet_road_capable
+  if ((force_stop_owner is not None or drive_mode_capable(CP) or follow_dial_capable(CP) or wet_road_capable(CP)) and
+      'starpilotCarState' not in optional_slc):
     optional_slc.append('starpilotCarState')
   if force_stop_owner is not None and 'slcVisionObservation' not in optional_slc:
     optional_slc.append('slcVisionObservation')

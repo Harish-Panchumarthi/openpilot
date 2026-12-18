@@ -72,7 +72,7 @@ from openpilot.starpilot.car.volkswagen.aol import known_mqb_park_pause, mqb_esc
 from openpilot.starpilot.nostalgia import LONGITUDINAL_ONLY_EVENTS, aol_no_entry, paddle_cancel, physical_cancel, saved_enabled as nostalgia_saved_enabled
 from openpilot.starpilot.lateral.low_speed_advisory import LowSpeedAdvisory, advisory_eligible
 from openpilot.starpilot.lateral.lane_change_status_wire import (
-  alert_wording, countdown_chime, decode as decode_lane_status, fresh_for_model,
+  Phase as LaneStatusPhase, alert_wording, countdown_chime, decode as decode_lane_status, fresh_for_model,
 )
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
@@ -100,6 +100,9 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 HKG_ANGLE_LIMIT_WARNING_DEG = 176.0
 HKG_ANGLE_LIMIT_WARNING_NS = 200_000_000
+
+LANE_FOUND = 'laneFound'  # one chime when the lane a waiting lane change needed is found
+
 
 class SelfdriveD:
   def __init__(self, CP=None):
@@ -1433,6 +1436,12 @@ class SelfdriveD:
         assert status is not None
         self.lane_status_session, self.lane_status_sequence = status.producer_session_id, status.sequence
       wording = alert_wording(status if valid_status else None, self.sm['modelV2'], now_mono_ns, recv_ns)
+      if valid_status and status is not None:
+        # Waiting for a lane: say so with one chime when it starts. A countdown chimes on its own.
+        if status.phase == LaneStatusPhase.NO_LANE_WAITING:
+          self.lane_wait_seen = True
+        elif status.phase == LaneStatusPhase.WAITING_FOR_DELAY:
+          self.lane_wait_seen = False
       if wording is None:
         continue
       replacement = copy(alert)
@@ -1440,6 +1449,15 @@ class SelfdriveD:
       if valid_status and countdown_chime(status):
         replacement.audible_alert = log.SelfdriveState.AudibleAlert.prompt  # held: soundd plays it once
       alerts[index] = replacement
+    lane_change_state = self.sm['modelV2'].meta.laneChangeState
+    if lane_change_state == LaneChangeState.laneChangeStarting and getattr(self, 'lane_wait_seen', False):
+      self.lane_wait_seen = False
+      found = Alert("Lane Found", "Changing Lanes", log.SelfdriveState.AlertStatus.normal, log.SelfdriveState.AlertSize.small,
+                    AlertPriority.LOW, car.CarControl.HUDControl.VisualAlert.none, log.SelfdriveState.AudibleAlert.prompt, 2.)
+      found.alert_type, found.event_type = "laneFound/warning", LANE_FOUND
+      alerts.append(found)
+    elif lane_change_state == LaneChangeState.off:
+      self.lane_wait_seen = False
     if not hasattr(self, 'force_stop_hold_alert'):
       self.force_stop_hold_alert = HoldAlertState()
     holding = self.force_stop_hold_alert.active(

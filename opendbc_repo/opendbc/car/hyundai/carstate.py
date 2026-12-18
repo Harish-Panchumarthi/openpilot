@@ -42,6 +42,16 @@ PAS11_ZONE_SIGNALS = ("CF_Gway_PASDisplayFLH", "CF_Gway_PASDisplayFCTR", "CF_Gwa
                       "CF_Gway_PASDisplayRLH", "CF_Gway_PASDisplayRCTR", "CF_Gway_PASDisplayRRH")
 
 
+# Cars whose CGW2 wiper park bit was seen reading 1 (parked) in their own drive logs.
+WIPER_CARS = frozenset((CAR.HYUNDAI_SANTA_FE_2022,))
+
+
+def front_wipers_running(cgw1, cgw2) -> bool:
+  """Front wipers on LOW/HIGH, or away from park (AUTO or intermittent mid-wipe). Observation only."""
+  return bool(cgw1.get("CF_Gway_WiperLowSw", 0) or cgw1.get("CF_Gway_WiperHighSw", 0) or
+              cgw2.get("CF_Gway_WiperParkPosition", 1) == 0)
+
+
 def decode_pas11_levels(pas11) -> tuple[int, ...]:
   """Factory parking sensor zone stages (0 = clear, higher = closer) from PAS11."""
   levels = []
@@ -186,6 +196,7 @@ class CarState(CarStateBase):
     self.dashboard_stop_sign = None
     self.drive_mode = None
     self.parking_sensors = None  # (zone levels, CAN boot-time stamp) once PAS11 is seen
+    self.wipers = None  # (front wipers running, CAN boot-time stamp) on cars in WIPER_CARS
     self.ioniq6_bsm_sources = (Ioniq6BlindspotSources()
                                if CP.carFingerprint == CAR.HYUNDAI_IONIQ_6 and CP.openpilotLongitudinalControl else None)
     self.ioniq6_bsm_now_ns = 0
@@ -410,6 +421,9 @@ class CarState(CarStateBase):
       if "PAS11" in cp.vl:  # subscribed only on cars with a known PAS11
         stamp = cp.ts_nanos["PAS11"]["CF_Gway_PASDisplayFLH"]
         self.parking_sensors = (decode_pas11_levels(cp.vl["PAS11"]), stamp) if stamp > 0 else None
+      if self.CP.carFingerprint in WIPER_CARS and "CF_Gway_WiperLowSw" in cp.vl["CGW1"]:
+        stamp = cp.ts_nanos["CGW1"]["CF_Gway_WiperLowSw"]
+        self.wipers = (front_wipers_running(cp.vl["CGW1"], cp.vl["CGW2"]), stamp) if stamp > 0 else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
     from opendbc.car.hyundai.classic_long_aol import independent_buttons_qualified
     from opendbc.car.hyundai.blended_stock_aol import qualified_alpha

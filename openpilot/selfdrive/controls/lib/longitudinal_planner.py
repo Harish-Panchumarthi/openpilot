@@ -30,6 +30,7 @@ from openpilot.starpilot.navigation.intent import NAVIGATION_BRAKE_MAGNITUDE, cr
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT
 from openpilot.starpilot.car.tesla.preap_adaptive import startup_owner as preap_adaptive_owner
 from openpilot.starpilot.car.tesla.follow_dial import planner_follow as planner_dial_follow
+from openpilot.starpilot.longitudinal.wet_road import WetRoadFollow
 from openpilot.starpilot.longitudinal.vehicle_policy import forecast_should_stop, planner_cost_owner, far_follow_owner
 from openpilot.starpilot.longitudinal.cruise_ceiling import CruiseCeiling, CurveCeiling, select_cruise_ceiling, select_curve_ceiling
 from openpilot.starpilot.longitudinal.profile_runtime import (AppliedProfile, ProfileSmoother, ProfileTuning, SelectedProfileTuning,
@@ -173,6 +174,7 @@ class LongitudinalPlanner:
     self.force_stop_distance_braking = distance_braking_eligible(CP)
     self.kona_distance_handoff = self.force_stop_distance_braking and kona_eligible(CP)
     self.lane_change_gap = LaneChangeGap()
+    self.wet_road = WetRoadFollow()
     self.experimental_release = ExperimentalRelease()
     self.lead_approach = LeadApproach(dt, CP.longitudinalActuatorDelay)
 
@@ -308,6 +310,11 @@ class LongitudinalPlanner:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
     dial_follow = planner_dial_follow(self.CP, sm, sample_now_ns)
     profile_follow = dial_follow if dial_follow is not None else (self.last_profile.follow_seconds if self.last_profile is not None else None)
+    # Wipers running: a slightly longer gap (only ever longer; see starpilot/longitudinal/wet_road.py).
+    wet_follow = self.wet_road.update(self.CP, sm, sample_now_ns, profile_follow if profile_follow is not None else
+                                      get_T_FOLLOW(sm['selfdriveState'].personality))
+    if wet_follow is not None:
+      profile_follow = wet_follow
     base_follow = profile_follow if profile_follow is not None else get_T_FOLLOW(sm['selfdriveState'].personality)
     approach_follow = self.lead_approach.step(
       lead_approach_key, project_approach(sm, self.CP, sample_now_ns, lead_approach_key) if lead_approach_key is not None else None,

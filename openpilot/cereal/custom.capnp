@@ -285,6 +285,7 @@ struct StarPilotCarState @0xf35cc4560bbf6ec2 {
   rearBeltsAvailable @47 :Bool;  # fresh CGW4 data
   driverBeltIndicator @48 :UInt8;
   rearBeltIndicators @49 :List(UInt8);  # [rearLeft, rearCenter, rearRight]
+  wipersRunning @50 :Bool;  # front wipers on or moving (Hyundai CGW1/CGW2, verified cars only)
 }
 
 struct StarPilotLongitudinalPlan @0xda96579883444c35 {
@@ -1107,6 +1108,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
       blindspotBlocked @3;
       noLane @4;
       noLaneWaiting @5;  # no lane yet; the change starts by itself once one is detected (signal still on)
+      pocketAhead @6;  # turn-pocket mode: the pocket ahead is not full width yet; the change starts as it opens
     }
 
     enum Direction {

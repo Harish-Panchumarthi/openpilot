@@ -27,12 +27,13 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 9
+ANALYSIS_VERSION = 10
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
 WARNING_EVENTS = {'fcw': 'collisionWarning', 'stockFcw': 'collisionWarning', 'stockAeb': 'collisionWarning'}
-ALERT_MOMENTS = {'No Lane Detected': 'noLane', 'Late Stop Ahead': 'lateStop'}
+ALERT_MOMENTS = {'No Lane Detected': 'noLane', 'Late Stop Ahead': 'lateStop', 'Car Detected in Blindspot': 'blindspotBlocked',
+                 'Lane Ends Ahead': 'laneEnds'}
 MAX_MODEL_METADATA_SECONDS = 4.0
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'

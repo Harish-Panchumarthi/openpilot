@@ -27,6 +27,7 @@ class Phase(IntEnum):
   BLINDSPOT_BLOCKED = 3
   NO_LANE = 4  # signal on, but no adjacent lane: a nudge will not start a change
   NO_LANE_WAITING = 5  # no lane yet; the change starts by itself once one is detected while the signal stays on
+  POCKET_AHEAD = 6  # turn-pocket mode: the pocket ahead is not full width yet; the change starts as it opens
 
 
 class Direction(IntEnum):
@@ -138,7 +139,8 @@ def alert_wording(status: LaneChangeStatus | None, model, now_mono_ns: int, recv
           Phase.LANE_UNAVAILABLE: ("Automatic Change Unavailable", "Steer to confirm when safe"),
           Phase.BLINDSPOT_BLOCKED: ("Car Detected in Blindspot", ""),
           Phase.NO_LANE: ("No Lane Detected", "Steer once to change lanes when a lane appears"),
-          Phase.NO_LANE_WAITING: ("No Lane Detected", "Waiting; will change lanes when a lane appears")}[status.phase]
+          Phase.NO_LANE_WAITING: ("No Lane Detected", "Waiting; will change lanes when a lane appears"),
+          Phase.POCKET_AHEAD: ("Turn Lane Ahead", "Moving over as it opens")}[status.phase]
 
 
 def countdown_wording(status: LaneChangeStatus) -> tuple[str, str]:
@@ -152,3 +154,4 @@ def countdown_wording(status: LaneChangeStatus) -> tuple[str, str]:
 def countdown_chime(status: LaneChangeStatus | None) -> bool:
   """The countdown alert chimes once (soundd plays a held prompt a single time)."""
   return status is not None and status.phase == Phase.WAITING_FOR_DELAY
+

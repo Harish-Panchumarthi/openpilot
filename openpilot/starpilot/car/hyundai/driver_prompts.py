@@ -56,11 +56,12 @@ REAR_BELT_EVENT = 'rearBeltUnbuckled'  # opt-in (RearSeatBeltAlerts); see rear_b
 ROUTE_LANE_EVENT = 'routeLaneGuidance'
 TURN_HELD_EVENT = 'turnHeldBlindspot'
 TURN_BLINDSPOT_EVENT = 'turnBlindspot'
+LANE_ENDS_EVENT = 'laneEnds'
 TUNE_UPDATED_EVENT = 'steeringTuneUpdated'  # Auto Learn auto-applied a repeated finding while parked
 TUNE_NOTICE_S = 6.0
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT, LANE_ENDS_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
@@ -543,6 +544,8 @@ class DriverPrompts:
     self.params = params
     self.passing = PassingAssist()
     self.return_right = ReturnRightAssist()
+    from openpilot.starpilot.lateral.lane_ending import LaneEndingWarning
+    self.lane_ending = LaneEndingWarning()
     self.last_ns = 0
     self.next_refresh_ns = 0
     self.passing_enabled = False
@@ -717,6 +720,19 @@ class DriverPrompts:
             right_blinker=bool(CS.rightBlinker), left_lane_change_active=left_change, maneuver_near=maneuver_near):
           alerts.append(_alert("Vehicle Passed", "Right Lane Clear - Signal Right to Move Back", AlertSize.mid,
                                AudibleAlert.prompt, PROMPT_DURATION, f"{RETURN_RIGHT_EVENT}/warning", RETURN_RIGHT_EVENT))
+      try:
+        ends = 0
+        if sm.valid['modelV2']:
+          ends = self.lane_ending.update(
+            dt, enabled=bool(engaged and CS.canValid and not CS.canTimeout), model=sm['modelV2'], v_ego=float(CS.vEgo),
+            signaling=bool(CS.leftBlinker or CS.rightBlinker),
+            lane_change_active=sm['modelV2'].meta.laneChangeState != log.LaneChangeState.off)
+      except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        ends = 0  # the lane-ending warning is independent of the other prompts
+      if ends in (-1, 1):
+        merge = "Left" if ends > 0 else "Right"
+        alerts.append(_alert("Lane Ends Ahead", f"Merge {merge} When Clear - Signal {merge}", AlertSize.mid,
+                             AudibleAlert.prompt, PROMPT_DURATION, f"{LANE_ENDS_EVENT}/warning", LANE_ENDS_EVENT))
 
       parking_age_ns = now_ns - int(sm.logMonoTime['starpilotCarState'])
       if self.parking_enabled and sm.seen['starpilotCarState'] and 0 <= parking_age_ns <= PARKING_MESSAGE_MAX_AGE_NS:

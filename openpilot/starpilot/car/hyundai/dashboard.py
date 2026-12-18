@@ -14,6 +14,8 @@ PARKING_ZONES = 6
 # CGW4 is periodic; an older observation means the car stopped sending it.
 REAR_BELT_MAX_AGE_NS = 2_000_000_000
 REAR_SEATS = 3
+# CGW1 is sent at 10 Hz.
+WIPER_MAX_AGE_NS = 1_000_000_000
 DRIVE_MODE_ECO = 4
 DRIVE_MODE_SPORT = 5
 
@@ -28,6 +30,8 @@ def compose(cp, parsed, state, message, *, car_state_stamp):
       message = write_parking_sensors(parsed, state, message, car_state_stamp=car_state_stamp)
     if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'rear_belts', None) is not None:
       message = write_rear_belts(parsed, state, message, car_state_stamp=car_state_stamp)
+    if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'wipers', None) is not None:
+      message = write_wipers(parsed, state, message, car_state_stamp=car_state_stamp)
     return message
   message = write_stop_sign(parsed, state, message, car_state_stamp=car_state_stamp)
   return write_drive_mode(parsed, state, message)
@@ -61,6 +65,21 @@ def write_rear_belts(parsed, state, message, *, car_state_stamp):
   message.starpilotCarState.rearBeltsAvailable = fresh
   message.starpilotCarState.driverBeltIndicator = observation[0] if fresh else 0
   message.starpilotCarState.rearBeltIndicators = list(observation[1]) if fresh else [0] * REAR_SEATS
+  return message
+
+
+def write_wipers(parsed, state, message, *, car_state_stamp):
+  """Front wipers running (rain), for the wet-road following gap; false when the reading is stale."""
+  if message is None:
+    message = messaging.new_message('starpilotCarState', valid=bool(state.canValid), logMonoTime=car_state_stamp)
+    message.starpilotCarState.sourceCarStateMonoTime = car_state_stamp
+  observation = getattr(parsed, 'wipers', None)
+  fresh = False
+  if (type(observation) is tuple and len(observation) == 2 and type(observation[0]) is bool and
+      type(observation[1]) is int and state.canValid and not state.canTimeout):
+    age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[1]
+    fresh = 0 <= age <= WIPER_MAX_AGE_NS
+  message.starpilotCarState.wipersRunning = bool(fresh and observation[0])
   return message
 
 

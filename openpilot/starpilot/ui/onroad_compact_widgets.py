@@ -26,7 +26,7 @@ from openpilot.starpilot.ui.speed_limit_widget import SpeedLimitWidget
 from openpilot.starpilot.ui.moon import draw_moon
 from openpilot.starpilot.ui.onroad_conditional import BOOST_COLOR, boost_displayed, draw_boost_arrow
 from openpilot.starpilot.ui.onroad_personality import PersonalityWidget
-from openpilot.starpilot.ui.ahead_readout import distance_text
+from openpilot.starpilot.ui.ahead_readout import time_text
 from openpilot.starpilot.ui.large_speed_geometry import LIMIT_RECTS
 from openpilot.starpilot.ui.onroad_customization import offset as widget_offset
 
@@ -239,9 +239,10 @@ class CompactHudRenderer:
     # Words, not icons: at this size small drawings read as dots.
     label = AHEAD_LABELS.get(readout.kind, 'STOP') + ('?' if readout.uncertain else '')
     self._centered(label, FontRole.BOLD, 30, cx, card.y + 10, width - 12, color)
-    number, unit = distance_text(readout.distance_m, state.metric)
+    number, unit = time_text(readout)  # time, not feet: the gap that matters at any speed
     self._centered(number, FontRole.BOLD, 56, cx, card.y + 46, width - 12, color)
-    self._centered(unit, FontRole.SEMI_BOLD, 26, cx, card.y + 106, width - 12, rl.Color(255, 255, 255, 190))
+    if unit:
+      self._centered(unit, FontRole.SEMI_BOLD, 26, cx, card.y + 106, width - 12, rl.Color(255, 255, 255, 190))
 
   def _centered(self, text: str, role: FontRole, size: float, cx: float, y: float, max_width: float, color: rl.Color) -> None:
     while size > 20 and self.fonts.measure(text, role, size).width > max_width:

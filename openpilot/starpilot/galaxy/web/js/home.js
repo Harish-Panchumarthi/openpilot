@@ -63,7 +63,8 @@ export function modelArc(start, share) {
 const modelLabel = (value) => shown(value).replaceAll("Chestnut big", "Big")
 
 const MOMENT_LABELS = { takeoverBrake: "You braked", takeoverSteer: "You steered", disengaged: "Disengaged",
-  collisionWarning: "Collision warning", noLane: "No lane detected", lateStop: "Late stop ahead" }
+  collisionWarning: "Collision warning", noLane: "No lane detected", lateStop: "Late stop ahead",
+  blindspotBlocked: "Lane change held (blind spot)", laneEnds: "Lane ends ahead" }
 
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds))

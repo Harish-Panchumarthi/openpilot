@@ -126,6 +126,8 @@ class DesireHelper:
         if not blindspot_detected and not lane_available and not lane_pending and not auto_ready:
           auto_waits = self.policy.auto_lane_change and engaged and not self.auto_signal_blocked
           self.auto_status = "noLaneWaiting" if (self.nudge_armed or auto_waits) else "noLane"
+        if pocket and not blindspot_detected and not lane_available and not auto_ready:
+          self.auto_status = "pocketAhead"  # turn-pocket mode: waiting for the pocket to open beside the car
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off

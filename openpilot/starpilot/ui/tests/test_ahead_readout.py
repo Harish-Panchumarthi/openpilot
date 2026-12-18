@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from openpilot.starpilot.ui.ahead_readout import AheadReadout, ahead_readout, distance_text, stop_readout, vehicle_readout
+from openpilot.starpilot.ui.ahead_readout import AheadReadout, ahead_readout, distance_text, stop_readout, time_text, vehicle_readout
 from openpilot.starpilot.ui.large_speed_geometry import LIMIT_RECTS
 
 
@@ -44,6 +44,14 @@ def test_priority_between_vehicle_and_stop():
   assert ahead_readout(None, 12., None) is None
 
 
+def test_time_instead_of_feet():
+  following = ahead_readout(model(distance=36., lead_speed=20.), 20., None)
+  assert time_text(following) == ('1.8', 'sec')  # 36 m at 20 m/s: a 1.8 s gap
+  assert time_text(ahead_readout(None, 10., plan(distance=250.))) == ('10+', 'sec')
+  assert time_text(ahead_readout(model(distance=5., lead_speed=0.), 0.5, None)) == ('Close', '')
+  assert time_text(ahead_readout(model(distance=30., lead_speed=0.), 0., None)) == ('Ahead', '')
+
+
 def test_distance_text():
   assert distance_text(40., True) == ('40', 'm')
   assert distance_text(64.5, False) == ('210', 'ft')
@@ -68,12 +76,12 @@ def test_card_fills_the_hidden_sign_slot_and_stays_inside_it():
   hud = CompactHudRenderer(fonts, Path('/unused'))
   current = replace(state(), engaged=True, observed_ns=10, metric=False,
                     appearance=replace(state().appearance, show_speed_limit_sign=False),
-                    ahead=AheadReadout('vehicle', 64.5, 'caution', uncertain=True))
+                    ahead=AheadReadout('vehicle', 64.5, 'caution', uncertain=True, seconds=2.2))
   with patch('openpilot.starpilot.ui.onroad_state.speed_limit_bounds', return_value=None):
     hud.render_ahead(current)
   x, y, width, height = LIMIT_RECTS['compact']
   texts = {text for text, *_ in fonts.calls}
-  assert texts == {'CAR?', '210', 'ft'}
+  assert texts == {'CAR?', '2.2', 'sec'}  # time, not feet
   for text, size, tx, ty in fonts.calls:
     assert x <= tx and tx + len(text) * size * 0.58 <= x + width, text
     assert y <= ty and ty + size <= y + height, text
