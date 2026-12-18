@@ -32,6 +32,7 @@ class PrimeState:
   FETCH_INTERVAL = 5.0  # seconds between API calls
   API_TIMEOUT = 10.0  # seconds for API requests
   SLEEP_INTERVAL = 0.5  # seconds to sleep between checks in the worker thread
+  ONROAD_FETCH_WINDOW = 300  # seconds to also fetch onroad after the device panel is shown
 
   def __init__(self):
     self._params = Params()
@@ -48,6 +49,7 @@ class PrimeState:
 
     self._running = False
     self._thread = None
+    self._onroad_fetch_window_start = float('-inf')
 
   def _load_initial_state(self) -> PrimeType:
     prime_type_str = os.getenv("PRIME_TYPE") or self._params.get("PrimeType")
@@ -144,11 +146,16 @@ class PrimeState:
       else:
         self._prime_trial_available = prime_trail_available
 
+  def start_onroad_fetch_window(self) -> None:
+    self._onroad_fetch_window_start = time.monotonic()
+
   def _worker_thread(self) -> None:
     drop_realtime()
     from openpilot.selfdrive.ui.ui_state import ui_state, device
     while self._running:
-      if not ui_state.started and device._awake:
+      # without comma power the device is only on while onroad, so also check after the device panel is shown
+      in_onroad_fetch_window = time.monotonic() - self._onroad_fetch_window_start < self.ONROAD_FETCH_WINDOW
+      if device._awake and (not ui_state.started or in_onroad_fetch_window):
         self._fetch_prime_status()
         self._fetch_pairing_provider()
 
