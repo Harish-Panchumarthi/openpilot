@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import functools
 import json
 
 from openpilot.starpilot.saved_document import WriteResult, commit_exact
@@ -26,6 +27,13 @@ class SelectionSnapshot:
   readable: bool
   valid: bool
   platform: str | None
+
+
+@functools.cache
+def platform_label(platform: str) -> str:
+  """The model-year range a platform covers (e.g. "Hyundai Santa Fe 2021-23" for HYUNDAI_SANTA_FE_2022)."""
+  choice = next((item for item in choices() if item.platform == platform), None)
+  return choice.label if choice is not None else platform.replace('_', ' ').title()
 
 
 def choices() -> tuple[VehicleChoice, ...]:

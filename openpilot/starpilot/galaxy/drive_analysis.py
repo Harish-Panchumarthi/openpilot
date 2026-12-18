@@ -27,7 +27,7 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 11
+ANALYSIS_VERSION = 12
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
@@ -41,6 +41,17 @@ TRIP_ALERT_COUNTS = {'Car Detected in Blindspot': 'blindspotHolds', 'No Lane Det
                      'Lane Ends Ahead': 'laneEndWarnings', 'Merging Traffic Ahead': 'mergingWarnings'}
 GAP_MIN_SPEED = 8.0  # m/s: following gap is averaged while engaged above about 18 mph
 GAP_MAX_S = 5.0
+# Smoothness, from the car's own IMU (starpilotCarState, every frame in the qlog), lightly smoothed.
+IMU_TAU_S = 0.25
+HARD_BRAKE = -3.5  # m/s^2 (about 0.36 g)
+HARD_ACCEL = 3.0
+SHARP_CORNER = 4.0
+EVENT_RELEASE = 0.7  # an event ends when the reading falls below 70% of its threshold
+SMOOTH_POINTS = {'hardBrakes': 8, 'hardAccels': 5, 'sharpCorners': 5}
+SMOOTH_MIN_MOVING_S = 300.0  # no score for drives under 5 minutes of moving
+# Steering effort: the driver turning the wheel against openpilot in a curve.
+EFFORT_MIN_ANGLE = 10.0  # degrees
+EFFORT_SUSTAIN_S = 0.5
 
 
 class TripReport:
@@ -56,6 +67,62 @@ class TripReport:
     self.enabled = False
     self.last_text = ''
     self.auto_pending = False
+    self.imu = None  # (stamp, smoothed long, smoothed lat)
+    self.imu_active = dict.fromkeys(SMOOTH_POINTS, False)
+    self.imu_counts = dict.fromkeys(SMOOTH_POINTS, 0)
+    self.imu_samples = 0
+    self.moving_s = 0.0
+    self.lat_active = False
+    self.effort_since = None
+    self.effort_counted = False
+    self.steer_efforts = 0
+
+  def drove(self, delta: float, speed: float) -> None:
+    if speed > 1.0:
+      self.moving_s += delta
+
+  def accel(self, stamp: int, available: bool, long_accel: float, lat_accel: float) -> str | None:
+    """Feed one IMU reading; returns the event that just started ('hardBrakes', ...), if any."""
+    if not available or not (math.isfinite(long_accel) and math.isfinite(lat_accel)):
+      self.imu = None
+      return None
+    if self.imu is None or not 0 < (stamp - self.imu[0]) / 1e9 <= MAX_PAIR_SECONDS:
+      self.imu = (stamp, long_accel, lat_accel)
+      return None
+    alpha = min(1.0, (stamp - self.imu[0]) / 1e9 / IMU_TAU_S)
+    smooth_long = self.imu[1] + alpha * (long_accel - self.imu[1])
+    smooth_lat = self.imu[2] + alpha * (lat_accel - self.imu[2])
+    self.imu = (stamp, smooth_long, smooth_lat)
+    self.imu_samples += 1
+    started = None
+    for key, value, threshold in (('hardBrakes', -smooth_long, -HARD_BRAKE), ('hardAccels', smooth_long, HARD_ACCEL),
+                                  ('sharpCorners', abs(smooth_lat), SHARP_CORNER)):
+      if not self.imu_active[key] and value >= threshold:
+        self.imu_active[key] = True
+        self.imu_counts[key] += 1
+        started = started or key
+      elif self.imu_active[key] and value < threshold * EVENT_RELEASE:
+        self.imu_active[key] = False
+    return started
+
+  def steering(self, stamp: int, pressed: bool, angle: float, blinker: bool) -> bool:
+    """True when a steering-effort event starts (driver turning against openpilot in a curve)."""
+    if not (self.lat_active and pressed and not blinker and math.isfinite(angle) and abs(angle) >= EFFORT_MIN_ANGLE):
+      self.effort_since, self.effort_counted = None, False
+      return False
+    self.effort_since = stamp if self.effort_since is None else self.effort_since
+    if self.effort_counted or (stamp - self.effort_since) / 1e9 < EFFORT_SUSTAIN_S:
+      return False
+    self.effort_counted = True
+    self.steer_efforts += 1
+    return True
+
+  def smoothness(self) -> int | None:
+    if self.imu_samples < 100 or self.moving_s < SMOOTH_MIN_MOVING_S:
+      return None
+    points = sum(SMOOTH_POINTS[key] * self.imu_counts[key] for key in SMOOTH_POINTS)
+    hours = max(self.moving_s / 3600, 0.5)
+    return max(0, min(100, round(100 - points / hours * 0.5)))
 
   def alert(self, text: str) -> None:
     if text == self.last_text:
@@ -87,7 +154,9 @@ class TripReport:
 
   def result(self) -> dict:
     return {**self.counts, 'rainSeconds': round(self.rain_s, 1),
-            'averageGapSeconds': round(self.gap_sum / self.gap_samples, 2) if self.gap_samples >= 20 else None}
+            'averageGapSeconds': round(self.gap_sum / self.gap_samples, 2) if self.gap_samples >= 20 else None,
+            **(self.imu_counts if self.imu_samples else dict.fromkeys(SMOOTH_POINTS)), 'smoothnessScore': self.smoothness(),
+            'steerEfforts': self.steer_efforts}
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'
 LOGS = {'qlog.zst': 'zst', 'qlog.bz2': 'bz2', 'rlog.zst': 'zst', 'rlog.bz2': 'bz2'}
@@ -476,6 +545,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
         stamp = int(event.logMonoTime)
         if kind == 'carControl':
           control_samples.append(stamp, bool(event.valid), bool(event.carControl.latActive and not event.carControl.enabled))
+          trip.lat_active = bool(event.valid and event.carControl.latActive)
         if stamp <= 0 or not event.valid:
           continue
         if kind == 'clocks':
@@ -528,6 +598,10 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
             else:
               distance += (previous_car[1] + speed) * .5 * delta
               car_pairs += 1
+              trip.drove(delta, speed)
+          if trip.steering(stamp, pedals[1], float(event.carState.steeringAngleDeg),
+                           bool(event.carState.leftBlinker or event.carState.rightBlinker)):
+            moment(stamp, 'steerEffort', name, index)
           first_car = stamp if first_car is None else first_car
           last_car = stamp
           previous_car = stamp, speed
@@ -560,6 +634,9 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
           trip.lead(bool(event.radarState.leadOne.status), float(event.radarState.leadOne.dRel))
         elif kind == 'starpilotCarState':
           trip.wipers(stamp, bool(event.starpilotCarState.wipersRunning))
+          extras = event.starpilotCarState
+          if trip.accel(stamp, bool(extras.carExtrasAvailable), float(extras.longAccel), float(extras.latAccel)) == 'hardBrakes':
+            moment(stamp, 'hardBrake', name, index)
         elif kind == 'onroadEvents':
           if last_attention is not None and not 0 < (stamp - last_attention) / 1e9 <= 5:
             attention_gap = True

@@ -291,6 +291,13 @@ struct StarPilotCarState @0xf35cc4560bbf6ec2 {
   tirePressureUnit @53 :UInt8;  # TPMS11 UNIT code; 0 = psi
   tireWarning @54 :Bool;  # the car's low tire pressure lamp
   tiresLow @55 :List(Bool);  # per-wheel low flags, same order
+  carExtrasAvailable @56 :Bool;  # fresh CGW1/TCS11/ESP12 data below (Hyundai, verified cars only)
+  highBeam @57 :Bool;  # high beams on (CGW1)
+  tractionActive @58 :Bool;  # traction or stability control, or ABS, acting (TCS11)
+  latAccel @59 :Float32;  # m/s^2, the car's own IMU (ESP12)
+  longAccel @60 :Float32;  # m/s^2, the car's own IMU (ESP12)
+  brakePressure @61 :Float32;  # bar, master cylinder (ESP12)
+  postedSpeedLimit @62 :Float32;  # m/s from the head unit's navigation (Navi_HU); 0 when unknown
 }
 
 struct StarPilotLongitudinalPlan @0xda96579883444c35 {

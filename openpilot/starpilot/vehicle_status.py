@@ -1,4 +1,4 @@
-"""Latest tire pressures and wiper state, saved for the StarPilot app (Galaxy) only.
+"""Latest tire pressures, wheel-speed tire check and wiper state, saved for the StarPilot app (Galaxy) only.
 
 selfdrived's driver prompts call VehicleStatusRecorder.update while driving; it saves a small JSON snapshot
 when a reading changes, or at most every REFRESH_S otherwise. Galaxy reads it with read_status, so the app
@@ -48,7 +48,7 @@ class VehicleStatusRecorder:
     self.last = None
     self.last_write = -math.inf
 
-  def update(self, sm, now_ns: int) -> bool:
+  def update(self, sm, now_ns: int, wheel_check: dict | None = None) -> bool:
     """Save the latest reading when due. True when a file was written."""
     try:
       if not (sm.seen['starpilotCarState'] and sm.valid['starpilotCarState']):
@@ -61,6 +61,10 @@ class VehicleStatusRecorder:
       return False
     if current is None:
       return False
+    if wheel_check is not None:
+      current['wheelCheck'] = wheel_check
+    elif self.last is not None and self.last.get('wheelCheck') is not None:
+      current['wheelCheck'] = self.last['wheelCheck']  # keep this drive's result once it was reached
     now = self.wall()
     elapsed = now - self.last_write
     if elapsed < MIN_WRITE_S or (current == self.last and elapsed < REFRESH_S):
@@ -92,6 +96,17 @@ def read_status(path=None, *, now: float | None = None) -> dict:
   if tires is not None and (not isinstance(tires, dict) or not isinstance(tires.get('wheels'), list) or
                             len(tires['wheels']) != len(WHEELS)):
     tires = None
+  check = value.get('wheelCheck')
+  if check is not None and not _valid_wheel_check(check):
+    check = None
   age = now - float(value['updatedAt'])
   return {'available': True, 'updatedAt': float(value['updatedAt']), 'live': 0 <= age <= LIVE_S,
-          'tires': tires, 'wipersRunning': bool(value.get('wipersRunning')) and 0 <= age <= LIVE_S}
+          'tires': tires, 'wheelCheck': check, 'wipersRunning': bool(value.get('wipersRunning')) and 0 <= age <= LIVE_S}
+
+
+def _valid_wheel_check(check) -> bool:
+  if not isinstance(check, dict) or not isinstance(check.get('percentFaster'), list) or len(check['percentFaster']) != len(WHEELS):
+    return False
+  if not all(type(value) in (int, float) and math.isfinite(value) and abs(value) <= 50 for value in check['percentFaster']):
+    return False
+  return check.get('suspect') is None or check.get('suspect') in WHEELS

@@ -18,7 +18,12 @@ def vehicle_identity(cp: object | None) -> str:
     return "not reported"
   if fingerprint == "HYUNDAI_ELANTRA_HEV_2024":
     return "hyundai elantra hybrid 2024-2026"
-  return fingerprint.replace("_", " ").lower()
+  try:
+    # A platform covers several model years: show them all, not the year in its internal name.
+    from openpilot.starpilot.vehicle_selection import platform_label
+    return platform_label(fingerprint).lower()
+  except Exception:
+    return fingerprint.replace("_", " ").lower()
 
 
 def selection_label(snapshot: SelectionSnapshot, choices: tuple[VehicleChoice, ...]) -> str:

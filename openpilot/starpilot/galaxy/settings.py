@@ -14,6 +14,7 @@ import threading
 import time
 from typing import Protocol, cast
 
+
 from openpilot.starpilot.ui.feature_settings_owner import FeatureSettingsOwner, AGGRESSIVE_COOLING_KEY
 from openpilot.starpilot.galaxy.setting_descriptions import description
 from openpilot.starpilot.galaxy.settings_mode import read_mode, save_mode
@@ -43,6 +44,16 @@ from openpilot.starpilot.ui.pip_owner import EDITOR as PIP_EDITOR, FORMAT_PREFIX
 from openpilot.starpilot.ui.pip_preferences import read_pip
 from openpilot.starpilot.ui.sentry_owner import RESET as SENTRY_RESET, SentryOwner
 from openpilot.starpilot.ui.vasm_owner import ANNOTATION as VASM_ANNOTATION, RESET as VASM_RESET, VASMOwner, validated_annotation
+
+
+def _platform_label(fingerprint: str) -> str:
+  if not fingerprint or fingerprint.upper() == "MOCK":
+    return ""
+  try:
+    from openpilot.starpilot.vehicle_selection import platform_label
+    return platform_label(fingerprint)
+  except Exception:
+    return ""
 
 
 PAGES = frozenset(("hub", "developer", "localization", "starport_options", "vehicle", "vehicle/pedal", "vehicle/radar",
@@ -649,6 +660,7 @@ class SettingsGateway:
                          "rows": [{"label": row.label, "value": row.value} for row in state.rows[:64]]})
       cp = ctx.cp
       vehicle = {"available": cp is not None, "fingerprint": str(getattr(cp, "carFingerprint", "")),
+                 "model": _platform_label(str(getattr(cp, "carFingerprint", "") or "")),
                  "brand": str(getattr(cp, "brand", "")),
                  "longitudinal": bool(getattr(cp, "openpilotLongitudinalControl", False)),
                  "steering": str(getattr(cp, "steerControlType", ""))}

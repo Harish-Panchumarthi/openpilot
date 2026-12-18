@@ -65,7 +65,8 @@ const modelLabel = (value) => shown(value).replaceAll("Chestnut big", "Big")
 
 const MOMENT_LABELS = { takeoverBrake: "You braked", takeoverSteer: "You steered", disengaged: "Disengaged",
   collisionWarning: "Collision warning", noLane: "No lane detected", lateStop: "Late stop ahead",
-  blindspotBlocked: "Lane change held (blind spot)", laneEnds: "Lane ends ahead" }
+  blindspotBlocked: "Lane change held (blind spot)", laneEnds: "Lane ends ahead", hardBrake: "Hard braking",
+  steerEffort: "Steering effort in a curve" }
 
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds))
@@ -100,6 +101,12 @@ export function tripReport(trip) {
   if (warnings.length) lines.push(warnings.join(" · "))
   if (trip.rainSeconds >= 60) lines.push(`${Math.round(trip.rainSeconds / 60)} min in rain`)
   if (Number.isFinite(trip.averageGapSeconds)) lines.push(`Average following gap ${trip.averageGapSeconds.toFixed(1)} s`)
+  if (Number.isInteger(trip.smoothnessScore)) {
+    const rough = [[trip.hardBrakes, "hard brake"], [trip.hardAccels, "quick start"], [trip.sharpCorners, "sharp corner"]]
+      .filter(([value]) => value > 0).map(([value, label]) => counted(value, label))
+    lines.push(`Smoothness ${trip.smoothnessScore}/100${rough.length ? ` (${rough.join(", ")})` : ""}`)
+  }
+  if (trip.steerEfforts > 0) lines.push(`${counted(trip.steerEfforts, "steering correction")} in curves`)
   return lines
 }
 
@@ -376,6 +383,7 @@ export const Home = {
             </div>
             <p v-else class="gx-home__subtle">Tire pressure appears after a drive.</p>
             <p v-if="vehicle.warning" class="gx-home__tire-warning"><i class="bi bi-exclamation-triangle"></i> {{ vehicle.warning }}</p>
+            <p v-if="vehicle.wheelCheck" :class="{ 'gx-home__tire-warning': !vehicle.wheelCheck.ok }"><i class="bi bi-speedometer2"></i> {{ vehicle.wheelCheck.text }}</p>
             <p v-if="vehicle.rain"><i class="bi bi-cloud-rain"></i> {{ vehicle.rain }}</p>
             <small>{{ vehicle.updated }}</small>
           </section>

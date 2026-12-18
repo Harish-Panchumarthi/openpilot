@@ -7,6 +7,9 @@ import { connectionError } from "./polling.js"
 import { reactive } from "../vendor/vue/vue.esm-browser.js"
 
 const text = (value, max = 1024) => typeof value === "string" && value.length <= max
+// "Hyundai Santa Fe 2021-23 (HYUNDAI_SANTA_FE_2022)": the platform's model years, then its internal name.
+export const vehicleName = vehicle => text(vehicle.model, 160) && vehicle.model && vehicle.model !== vehicle.fingerprint ?
+  `${vehicle.model} (${vehicle.fingerprint})` : vehicle.fingerprint
 const rows = value => Array.isArray(value) && value.length <= 128 && value.every(row => row && text(row.label, 128) && text(row.value))
 export function validTroubleshoot(value) {
   return !!value && value.schemaVersion === 1 && [null, "parked", "driving", "standby"].includes(value.device?.state) &&
@@ -23,7 +26,7 @@ export function validTmux(value) {
 export function troubleshootReport(data) {
   if (!data) return ""
   return ["StarPilot Troubleshoot", `Device: ${data.device.state || "Unavailable"}`,
-    `Vehicle: ${data.vehicle.available ? data.vehicle.fingerprint : "Unavailable"}`,
+    `Vehicle: ${data.vehicle.available ? vehicleName(data.vehicle) : "Unavailable"}`,
     `Brand: ${data.vehicle.brand}`, `Longitudinal: ${data.vehicle.longitudinal ? "Available" : "Unavailable"}`, `Steering: ${data.vehicle.steering}`,
     ...data.snapshot.map(row => `${row.label}: ${row.value}`),
     ...data.sections.flatMap(section => ["", section.title, ...section.rows.map(row => `${row.label}: ${row.value}`)]),
@@ -88,6 +91,7 @@ const lifecycle = {
   watch: { mode(value) { this.feed.start(value, !document.hidden) } },
 }
 const methods = {
+  vehicleName,
   async copyText(value) { try { await navigator.clipboard.writeText(value); this.state.notice = "Visible text copied." }
     catch { this.state.notice = "Copy is unavailable in this browser. Select the visible text to copy it." } },
   saveText(value) { const url = URL.createObjectURL(new Blob([value], { type: "text/plain;charset=utf-8" }))
@@ -102,7 +106,7 @@ export const TroubleshootPage = {
     <GxNotice v-if="state.notice && !state.error" tone="info">{{ state.notice }}</GxNotice>
     <div class="gx-settings__controls gx-actions"><button type="button" class="gx-btn gx-btn--tonal" :disabled="mode !== 'local'" @click="$emit('navigate', '/settings/recovery')">Show Non-Default Values</button><button type="button" class="gx-btn gx-btn--tonal" :disabled="mode !== 'local'" @click="$emit('navigate', '/settings/recovery')">Reset to Default</button><button type="button" class="gx-btn gx-btn--tonal" @click="$emit('navigate', '/logs/monitor')">System Monitor</button><button type="button" class="gx-btn gx-btn--tonal" @click="$emit('navigate', '/logs/crashes')">Crash Reports</button><GxIconButton label="Copy report" icon="bi-clipboard" :disabled="!state.data" @click="copyText(report(state.data))" /></div>
     <GxState v-if="state.loading && !state.error" loading>Loading report…</GxState>
-    <template v-if="state.data"><section class="gx-card gx-panel"><div class="gx-section__header"><i class="bi bi-cpu" aria-hidden="true"></i><span class="gx-section__title">Device Snapshot</span></div><p>State: {{ state.data.device.state || 'Unavailable' }}</p><p>Vehicle: {{ state.data.vehicle.available ? state.data.vehicle.fingerprint : 'Unavailable' }}</p><p>Brand: {{ state.data.vehicle.brand || 'Unavailable' }} · Longitudinal: {{ state.data.vehicle.longitudinal ? 'Available' : 'Unavailable' }} · Steering: {{ state.data.vehicle.steering || 'Unavailable' }}</p><dl class="gx-details"><template v-for="row in state.data.snapshot" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></template></dl></section>
+    <template v-if="state.data"><section class="gx-card gx-panel"><div class="gx-section__header"><i class="bi bi-cpu" aria-hidden="true"></i><span class="gx-section__title">Device Snapshot</span></div><p>State: {{ state.data.device.state || 'Unavailable' }}</p><p>Vehicle: {{ state.data.vehicle.available ? vehicleName(state.data.vehicle) : 'Unavailable' }}</p><p>Brand: {{ state.data.vehicle.brand || 'Unavailable' }} · Longitudinal: {{ state.data.vehicle.longitudinal ? 'Available' : 'Unavailable' }} · Steering: {{ state.data.vehicle.steering || 'Unavailable' }}</p><dl class="gx-details"><template v-for="row in state.data.snapshot" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></template></dl></section>
       <section v-for="section in state.data.sections" :key="section.title" class="gx-card gx-panel"><div class="gx-section__header"><i class="bi bi-list-check" aria-hidden="true"></i><span class="gx-section__title">{{ section.title }}</span></div><dl class="gx-details"><template v-for="row in section.rows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></template></dl></section><p class="gx-note">{{ state.data.note }}</p></template></section>`,
 }
 export const TmuxPage = {

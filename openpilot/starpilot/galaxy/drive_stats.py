@@ -46,7 +46,7 @@ def _finite(value, minimum=0.0):
 
 
 MOMENT_KINDS = frozenset(('takeoverBrake', 'takeoverSteer', 'disengaged', 'collisionWarning', 'noLane', 'lateStop',
-                          'blindspotBlocked', 'laneEnds'))
+                          'blindspotBlocked', 'laneEnds', 'hardBrake', 'steerEffort'))
 
 
 def _valid_moments(value: object) -> bool:
@@ -62,12 +62,24 @@ def _valid_moments(value: object) -> bool:
 
 
 TRIP_COUNTS = ('laneChanges', 'autoLaneChanges', 'blindspotHolds', 'noLaneHolds', 'laneEndWarnings', 'mergingWarnings')
+# Added in analysis version 12; drives analyzed earlier keep their trip report without them.
+TRIP_SMOOTHNESS = ('hardBrakes', 'hardAccels', 'sharpCorners')
+TRIP_LATER = (*TRIP_SMOOTHNESS, 'smoothnessScore', 'steerEfforts')
 
 
 def _valid_trip(value: object) -> bool:
   """The per-drive trip report from drive_analysis.TripReport; optional on a record."""
-  if not isinstance(value, dict) or set(value) != {*TRIP_COUNTS, 'rainSeconds', 'averageGapSeconds'}:
+  base = {*TRIP_COUNTS, 'rainSeconds', 'averageGapSeconds'}
+  if not isinstance(value, dict) or set(value) not in (base, base | set(TRIP_LATER)):
     return False
+  if 'steerEfforts' in value:
+    if type(value['steerEfforts']) is not int or not 0 <= value['steerEfforts'] <= 100_000:
+      return False
+    if any(value[key] is not None and (type(value[key]) is not int or not 0 <= value[key] <= 100_000) for key in TRIP_SMOOTHNESS):
+      return False
+    score = value['smoothnessScore']
+    if score is not None and (type(score) is not int or not 0 <= score <= 100):
+      return False
   if any(type(value[key]) is not int or not 0 <= value[key] <= 100_000 for key in TRIP_COUNTS):
     return False
   if value['autoLaneChanges'] > value['laneChanges']:

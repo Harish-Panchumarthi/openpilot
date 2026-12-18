@@ -158,5 +158,5 @@ class CurveHost:
         self._reset_leads()
     from openpilot.starpilot.longitudinal.wet_road import WET_CURVE_REDUCTION
     if self.wet.update(CP, sm, now_ns):
-      frame = replace(frame, weather_reduction=WET_CURVE_REDUCTION)  # wipers running: slower corners
+      frame = replace(frame, weather_reduction=WET_CURVE_REDUCTION)  # rain or slippery road: slower corners
     return self.runtime.step(frame, event=event)

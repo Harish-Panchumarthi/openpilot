@@ -57,6 +57,30 @@ def decode_tpms11(tpms11) -> tuple:
   return pressures, int(tpms11.get("UNIT", 0)), bool(tpms11.get("TPMS_W_LAMP", 0)), low
 
 
+# Cars whose CGW1 headlamp, TCS11 intervention and ESP12 IMU signals were seen in their own drive logs.
+EXTRA_CARS = frozenset((CAR.HYUNDAI_SANTA_FE_2022,))
+NAVI_LIMIT_MAX_AGE_NS = 3_000_000_000  # Navi_HU arrives about 5 times a second while the head unit runs
+
+
+def decode_car_extras(cgw1, tcs11, esp12) -> tuple:
+  """(high beams on, traction/stability control or ABS acting, lateral accel m/s^2, longitudinal accel m/s^2,
+  brake pressure bar). Observation only."""
+  return (bool(cgw1.get("CF_Gway_HeadLampHigh", 0)),
+          bool(tcs11.get("TCS_CTL", 0) or tcs11.get("ESP_CTL", 0) or tcs11.get("ABS_ACT", 0)),
+          float(esp12.get("LAT_ACCEL", 0.0)), float(esp12.get("LONG_ACCEL", 0.0)), float(esp12.get("CYL_PRES", 0.0)))
+
+
+def navi_posted_limit(value, is_metric: bool) -> float:
+  """The head unit's posted speed limit in m/s, or 0 when it has none."""
+  try:
+    value = int(value)
+  except (TypeError, ValueError):
+    return 0.0
+  if not 5 <= value <= 160:
+    return 0.0
+  return value * (CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS)
+
+
 def front_wipers_running(cgw1, cgw2) -> bool:
   """Front wipers on LOW/HIGH, or away from park (AUTO or intermittent mid-wipe). Observation only."""
   return bool(cgw1.get("CF_Gway_WiperLowSw", 0) or cgw1.get("CF_Gway_WiperHighSw", 0) or
@@ -209,6 +233,7 @@ class CarState(CarStateBase):
     self.parking_sensors = None  # (zone levels, CAN boot-time stamp) once PAS11 is seen
     self.wipers = None  # (front wipers running, CAN boot-time stamp) on cars in WIPER_CARS
     self.tires = None  # (decode_tpms11(...), CAN boot-time stamp) on cars in TPMS_CARS
+    self.car_extras = None  # (decode_car_extras(...), posted limit m/s, CAN boot-time stamp) on cars in EXTRA_CARS
     self.ioniq6_bsm_sources = (Ioniq6BlindspotSources()
                                if CP.carFingerprint == CAR.HYUNDAI_IONIQ_6 and CP.openpilotLongitudinalControl else None)
     self.ioniq6_bsm_now_ns = 0
@@ -439,6 +464,14 @@ class CarState(CarStateBase):
       if self.CP.carFingerprint in TPMS_CARS and "TPMS11" in cp.vl:
         stamp = cp.ts_nanos["TPMS11"]["PRESSURE_FL"]
         self.tires = (decode_tpms11(cp.vl["TPMS11"]), stamp) if stamp > 0 else None
+      if self.CP.carFingerprint in EXTRA_CARS and "LAT_ACCEL" in cp.vl["ESP12"] and "TCS_CTL" in cp.vl["TCS11"]:
+        stamp = cp.ts_nanos["ESP12"]["LAT_ACCEL"]
+        limit = 0.0
+        if "Navi_HU" in cp.vl:  # subscribed with the posted-limit sources; never accessed otherwise
+          navi_stamp = cp.ts_nanos["Navi_HU"]["SpeedLim_Nav_Clu"]
+          if navi_stamp > 0 and 0 <= stamp - navi_stamp <= NAVI_LIMIT_MAX_AGE_NS:
+            limit = navi_posted_limit(cp.vl["Navi_HU"]["SpeedLim_Nav_Clu"], self.is_metric)
+        self.car_extras = (decode_car_extras(cp.vl["CGW1"], cp.vl["TCS11"], cp.vl["ESP12"]), limit, stamp) if stamp > 0 else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
     from opendbc.car.hyundai.classic_long_aol import independent_buttons_qualified
     from opendbc.car.hyundai.blended_stock_aol import qualified_alpha
@@ -936,11 +969,19 @@ class CarState(CarStateBase):
     # Tire pressures for the StarPilot app (not the car's screen); periodic but never frequency-checked.
     if CP.carFingerprint in TPMS_CARS and pt_signals is None:
       msgs.append(("TPMS11", math.nan))
+    # IMU and brake pressure for advisories and the drive report only: never part of canValid.
+    extras = CP.carFingerprint in EXTRA_CARS and pt_signals is None
+    if extras:
+      msgs.append(("ESP12", math.nan))
 
     parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, 0, signals=pt_signals),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, 2),
     }
+
+    if extras:
+      esp12 = parsers[Bus.pt].message_states[parsers[Bus.pt].dbc.name_to_msg["ESP12"].address]
+      esp12.ignore_checksum = esp12.ignore_counter = True  # a bad ESP12 frame must never invalidate CAN
 
     if ray_pedal_enabled(CP):
       parsers[Bus.party] = CANParser("hyundai_kia_ray_pedal", [("GAS_SENSOR", 50)], 0)

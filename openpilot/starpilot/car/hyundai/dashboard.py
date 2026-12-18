@@ -1,5 +1,6 @@
 """Optional Hyundai CAN-FD camera stop-sign and EV drive-mode observations, and classic-CAN
 factory parking sensors; never a longitudinal control grant."""
+import math
 import time
 
 from openpilot.cereal import messaging
@@ -19,6 +20,8 @@ WIPER_MAX_AGE_NS = 1_000_000_000
 # TPMS11 arrives about 5 times a second.
 TIRE_MAX_AGE_NS = 2_000_000_000
 TIRES = 4
+# ESP12 is sent at 100 Hz.
+EXTRAS_MAX_AGE_NS = 500_000_000
 DRIVE_MODE_ECO = 4
 DRIVE_MODE_SPORT = 5
 
@@ -37,6 +40,8 @@ def compose(cp, parsed, state, message, *, car_state_stamp):
       message = write_wipers(parsed, state, message, car_state_stamp=car_state_stamp)
     if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'tires', None) is not None:
       message = write_tires(parsed, state, message, car_state_stamp=car_state_stamp)
+    if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'car_extras', None) is not None:
+      message = write_car_extras(parsed, state, message, car_state_stamp=car_state_stamp)
     return message
   message = write_stop_sign(parsed, state, message, car_state_stamp=car_state_stamp)
   return write_drive_mode(parsed, state, message)
@@ -106,6 +111,36 @@ def write_tires(parsed, state, message, *, car_state_stamp):
   message.starpilotCarState.tirePressureUnit = max(0, min(255, int(unit)))
   message.starpilotCarState.tireWarning = bool(warning)
   message.starpilotCarState.tiresLow = [bool(value) for value in low]
+  return message
+
+
+def _finite(value: float, low: float, high: float) -> float:
+  value = float(value)
+  return min(high, max(low, value)) if math.isfinite(value) else 0.0
+
+
+def write_car_extras(parsed, state, message, *, car_state_stamp):
+  """High beams, traction control, IMU, brake pressure and posted limit: advisories and drive report only."""
+  if message is None:
+    message = messaging.new_message('starpilotCarState', valid=bool(state.canValid), logMonoTime=car_state_stamp)
+    message.starpilotCarState.sourceCarStateMonoTime = car_state_stamp
+  observation = getattr(parsed, 'car_extras', None)
+  fresh = False
+  if (type(observation) is tuple and len(observation) == 3 and type(observation[0]) is tuple and
+      len(observation[0]) == 5 and type(observation[2]) is int and state.canValid and not state.canTimeout):
+    age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[2]
+    fresh = 0 <= age <= EXTRAS_MAX_AGE_NS
+  out = message.starpilotCarState
+  out.carExtrasAvailable = fresh
+  if not fresh:
+    return message
+  (high_beam, traction, lat_accel, long_accel, brake_pressure), limit, _ = observation
+  out.highBeam = bool(high_beam)
+  out.tractionActive = bool(traction)
+  out.latAccel = _finite(lat_accel, -20.0, 20.0)
+  out.longAccel = _finite(long_accel, -20.0, 20.0)
+  out.brakePressure = _finite(brake_pressure, 0.0, 500.0)
+  out.postedSpeedLimit = _finite(limit, 0.0, 80.0)
   return message
 
 

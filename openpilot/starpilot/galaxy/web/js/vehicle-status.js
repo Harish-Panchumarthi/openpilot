@@ -38,5 +38,17 @@ export function vehicleSummary(feed, now = Date.now() / 1000) {
     tires: wheels.length === 4 ? wheels.map(item => ({ label: WHEEL_LABELS[item.wheel], value: `${item.pressure} ${tires.unit || "psi"}`,
       low: Boolean(item.low) })) : null,
     warning: tires ? (tires.warning ? "The car reports low tire pressure" : spread >= 4 ? `Tires differ by ${spread} ${tires.unit || "psi"}` : null) : null,
+    wheelCheck: wheelCheck(data.wheelCheck),
   }
+}
+
+// Wheel-speed tire check: a tire losing air turns slightly faster than the others.
+export function wheelCheck(check) {
+  if (!check || !Array.isArray(check.percentFaster) || check.percentFaster.length !== 4) return null
+  if (check.suspect && WHEEL_LABELS[check.suspect]) {
+    const index = Object.keys(WHEEL_LABELS).indexOf(check.suspect)
+    const percent = check.percentFaster[index]
+    return { ok: false, text: `Wheel check: ${WHEEL_LABELS[check.suspect].toLowerCase()} tire turns ${Number(percent).toFixed(1)}% faster than the others. Check its pressure.` }
+  }
+  return { ok: true, text: "Wheel check: all four tires turn evenly" }
 }

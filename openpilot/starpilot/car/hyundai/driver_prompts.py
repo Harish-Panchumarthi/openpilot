@@ -59,12 +59,15 @@ TURN_BLINDSPOT_EVENT = 'turnBlindspot'
 LANE_ENDS_EVENT = 'laneEnds'
 MERGING_EVENT = 'mergingTraffic'
 BREAK_EVENT = 'breakReminder'
+SLIPPERY_EVENT = 'slipperyRoad'
+HIGH_BEAM_EVENT = 'dimHighBeams'
+AUTO_HOLD_EVENT = 'autoHoldGo'
 TUNE_UPDATED_EVENT = 'steeringTuneUpdated'  # Auto Learn auto-applied a repeated finding while parked
 TUNE_NOTICE_S = 6.0
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT, LANE_ENDS_EVENT,
-               MERGING_EVENT, BREAK_EVENT)
+               MERGING_EVENT, BREAK_EVENT, SLIPPERY_EVENT, HIGH_BEAM_EVENT, AUTO_HOLD_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
@@ -554,6 +557,15 @@ class DriverPrompts:
     self.break_reminder = BreakReminder()
     from openpilot.starpilot.vehicle_status import VehicleStatusRecorder
     self.vehicle_status = VehicleStatusRecorder()
+    from openpilot.starpilot.driver_hints import AutoHoldHint, HighBeamReminder, HighwayGate
+    from openpilot.starpilot.longitudinal.wet_road import WetHold
+    from openpilot.starpilot.tire_check import WheelTireCheck
+    self.highway = HighwayGate()
+    self.high_beam = HighBeamReminder()
+    self.auto_hold = AutoHoldHint()
+    self.slippery = WetHold()
+    self.was_slippery = False
+    self.tire_check = WheelTireCheck()
     self.vehicle_status_ns = 0
     self.last_ns = 0
     self.next_refresh_ns = 0
@@ -696,6 +708,46 @@ class DriverPrompts:
     return _alert("Rear Seat Belt Unbuckled", seat_text(seats), AlertSize.mid, AudibleAlert.promptRepeat, .2,
                   f"{REAR_BELT_EVENT}/warning", REAR_BELT_EVENT)
 
+  @staticmethod
+  def _car_extras(sm, now_ns: int):
+    """The latest starpilotCarState when it carries fresh high-beam/IMU/posted-limit data, else None."""
+    try:
+      if not sm.seen['starpilotCarState']:
+        return None
+      state = sm['starpilotCarState']
+      age_ns = now_ns - int(sm.logMonoTime['starpilotCarState'])
+      return state if 0 <= age_ns <= PARKING_MESSAGE_MAX_AGE_NS and bool(state.carExtrasAvailable) else None
+    except (AttributeError, KeyError, TypeError, ValueError):
+      return None
+
+  def _car_hints(self, sm, CS, dt: float, extras, *, cp, now_ns: int) -> list:
+    """Slippery road, high beams and Auto Hold prompts, and the wheel-speed tire check. Advisory only."""
+    from openpilot.selfdrive.selfdrived.events import AlertSize, AudibleAlert
+    alerts = []
+    try:
+      self.tire_check.update(dt, v_ego=float(CS.vEgo), wheel_speeds=CS.wheelSpeeds,
+                             steering_angle_deg=float(CS.steeringAngleDeg), a_ego=float(CS.aEgo),
+                             braking=bool(CS.brakePressed))
+      slippery = cp is not None and self.slippery.update(cp, sm, now_ns, CS) and self.slippery.slippery
+      if slippery and not self.was_slippery:
+        alerts.append(_alert("Slippery Road", "Traction Control Acted - Extra Gap and Slower Curves On", AlertSize.mid,
+                             AudibleAlert.prompt, PROMPT_DURATION, f"{SLIPPERY_EVENT}/warning", SLIPPERY_EVENT))
+      self.was_slippery = bool(slippery)
+      lead = sm['radarState'].leadOne if sm.valid['radarState'] else None
+      lead_present = bool(lead is not None and lead.status)
+      lead_distance = float(lead.dRel) if lead_present else 0.0
+      if self.high_beam.update(dt, high_beam=bool(extras is not None and extras.highBeam), v_ego=float(CS.vEgo),
+                               lead_present=lead_present, lead_distance=lead_distance):
+        alerts.append(_alert("Dim High Beams", "Car Ahead", AlertSize.mid, AudibleAlert.prompt, PROMPT_DURATION,
+                             f"{HIGH_BEAM_EVENT}/warning", HIGH_BEAM_EVENT))
+      if self.auto_hold.update(dt, hold_active=bool(CS.brakeHoldActive), standstill=bool(CS.standstill),
+                               lead_present=lead_present, lead_distance=lead_distance):
+        alerts.append(_alert("Auto Hold On", "Car Ahead Moved - Press Gas to Go", AlertSize.mid, AudibleAlert.prompt,
+                             PROMPT_DURATION, f"{AUTO_HOLD_EVENT}/warning", AUTO_HOLD_EVENT))
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+      pass  # these hints are independent of the other prompts
+    return alerts
+
   def update(self, sm, CS, *, engaged: bool, now_ns: int, cp=None) -> list:
     """Advisory alerts for this update; never affects control."""
     from opendbc.car.structs import car
@@ -706,7 +758,9 @@ class DriverPrompts:
     self.last_ns = now_ns
     alerts = []
     try:
-      if self.passing_enabled and sm.valid['modelV2'] and sm.valid['radarState'] and CS.canValid and not CS.canTimeout:
+      extras = self._car_extras(sm, now_ns)
+      highway = self.highway.update(dt, v_ego=float(CS.vEgo), posted_limit=float(extras.postedSpeedLimit) if extras else 0.0)
+      if self.passing_enabled and highway and sm.valid['modelV2'] and sm.valid['radarState'] and CS.canValid and not CS.canTimeout:
         model, lead = sm['modelV2'], sm['radarState'].leadOne
         meta = model.meta
         lane_change_active = meta.laneChangeState != log.LaneChangeState.off
@@ -732,7 +786,7 @@ class DriverPrompts:
       try:
         ends = merging = 0
         if sm.valid['modelV2']:
-          lane_inputs = {'enabled': bool(engaged and CS.canValid and not CS.canTimeout), 'model': sm['modelV2'],
+          lane_inputs = {'enabled': bool(engaged and highway and CS.canValid and not CS.canTimeout), 'model': sm['modelV2'],
                          'v_ego': float(CS.vEgo), 'signaling': bool(CS.leftBlinker or CS.rightBlinker),
                          'lane_change_active': sm['modelV2'].meta.laneChangeState != log.LaneChangeState.off}
           ends = self.lane_ending.update(dt, **lane_inputs)
@@ -743,9 +797,10 @@ class DriverPrompts:
         # Tires and wipers for the StarPilot app only; saved at most every 10 s.
         self.vehicle_status_ns = now_ns
         try:
-          self.vehicle_status.update(sm, now_ns)
+          self.vehicle_status.update(sm, now_ns, self.tire_check.result())
         except Exception:
           pass
+      alerts.extend(self._car_hints(sm, CS, dt, extras, cp=cp, now_ns=now_ns))
       try:
         hours = self.break_reminder.update(dt, v_ego=float(CS.vEgo))
       except (TypeError, ValueError, OverflowError):
