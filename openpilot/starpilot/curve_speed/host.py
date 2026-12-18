@@ -73,6 +73,8 @@ class CurveHost:
     self.lead_drive_id = 0
     self.previous_long_active = False
     self.previous_active_headway: float | None = None
+    from openpilot.starpilot.longitudinal.wet_road import WetHold
+    self.wet = WetHold()
 
   def _reset_leads(self) -> None:
     self.leads.reset()
@@ -154,4 +156,7 @@ class CurveHost:
                                         observed.tracked is not None else None)
       except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
         self._reset_leads()
+    from openpilot.starpilot.longitudinal.wet_road import WET_CURVE_REDUCTION
+    if self.wet.update(CP, sm, now_ns):
+      frame = replace(frame, weather_reduction=WET_CURVE_REDUCTION)  # wipers running: slower corners
     return self.runtime.step(frame, event=event)

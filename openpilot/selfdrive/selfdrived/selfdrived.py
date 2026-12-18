@@ -1422,7 +1422,8 @@ class SelfdriveD:
               self.switchback_cooldown.allow(alert.alert_type.split('/')[0], active=switchback,
                 drive_id=drive, now_ns=now_ns, cooldown_ns=self.switchback_cooldown_ns)]
     for index, alert in enumerate(alerts):
-      if alert.alert_type not in ("preLaneChangeLeft/warning", "preLaneChangeRight/warning"):
+      blocked_alert = alert.alert_type == "laneChangeBlocked/warning"
+      if alert.alert_type not in ("preLaneChangeLeft/warning", "preLaneChangeRight/warning") and not blocked_alert:
         continue
       source_ok = (self.sm.seen['laneChangeAssistWire'] and self.sm.alive['laneChangeAssistWire'] and
                    self.sm.valid['laneChangeAssistWire'] and self.sm.valid['modelV2'])
@@ -1437,11 +1438,15 @@ class SelfdriveD:
         self.lane_status_session, self.lane_status_sequence = status.producer_session_id, status.sequence
       wording = alert_wording(status if valid_status else None, self.sm['modelV2'], now_mono_ns, recv_ns)
       if valid_status and status is not None:
-        # Waiting for a lane: say so with one chime when it starts. A countdown chimes on its own.
+        # Waiting for a lane or a clear blind spot: one chime when the change starts. A countdown chimes on its own.
         if status.phase == LaneStatusPhase.NO_LANE_WAITING:
-          self.lane_wait_seen = True
+          self.lane_wait_seen = "Lane Found"
+        elif status.phase == LaneStatusPhase.BLINDSPOT_WAITING:
+          self.lane_wait_seen = "Lane Clear"
         elif status.phase == LaneStatusPhase.WAITING_FOR_DELAY:
-          self.lane_wait_seen = False
+          self.lane_wait_seen = None
+      if blocked_alert and not (valid_status and status is not None and status.phase == LaneStatusPhase.BLINDSPOT_WAITING):
+        continue  # the blind-spot alert keeps its own wording unless the change is waiting for it to clear
       if wording is None:
         continue
       replacement = copy(alert)
@@ -1450,14 +1455,14 @@ class SelfdriveD:
         replacement.audible_alert = log.SelfdriveState.AudibleAlert.prompt  # held: soundd plays it once
       alerts[index] = replacement
     lane_change_state = self.sm['modelV2'].meta.laneChangeState
-    if lane_change_state == LaneChangeState.laneChangeStarting and getattr(self, 'lane_wait_seen', False):
-      self.lane_wait_seen = False
-      found = Alert("Lane Found", "Changing Lanes", log.SelfdriveState.AlertStatus.normal, log.SelfdriveState.AlertSize.small,
+    if lane_change_state == LaneChangeState.laneChangeStarting and getattr(self, 'lane_wait_seen', None):
+      found = Alert(self.lane_wait_seen, "Changing Lanes", log.SelfdriveState.AlertStatus.normal, log.SelfdriveState.AlertSize.small,
                     AlertPriority.LOW, car.CarControl.HUDControl.VisualAlert.none, log.SelfdriveState.AudibleAlert.prompt, 2.)
       found.alert_type, found.event_type = "laneFound/warning", LANE_FOUND
       alerts.append(found)
+      self.lane_wait_seen = None
     elif lane_change_state == LaneChangeState.off:
-      self.lane_wait_seen = False
+      self.lane_wait_seen = None
     if not hasattr(self, 'force_stop_hold_alert'):
       self.force_stop_hold_alert = HoldAlertState()
     holding = self.force_stop_hold_alert.active(

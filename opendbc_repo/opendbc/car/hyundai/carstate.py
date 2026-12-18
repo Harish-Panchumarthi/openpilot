@@ -44,6 +44,17 @@ PAS11_ZONE_SIGNALS = ("CF_Gway_PASDisplayFLH", "CF_Gway_PASDisplayFCTR", "CF_Gwa
 
 # Cars whose CGW2 wiper park bit was seen reading 1 (parked) in their own drive logs.
 WIPER_CARS = frozenset((CAR.HYUNDAI_SANTA_FE_2022,))
+# Cars whose TPMS11 pressures were seen in their own drive logs (whole psi, UNIT 0).
+TPMS_CARS = frozenset((CAR.HYUNDAI_SANTA_FE_2022,))
+TPMS_WHEELS = ("PRESSURE_FL", "PRESSURE_FR", "PRESSURE_RL", "PRESSURE_RR")
+TPMS_LOW_LAMPS = ("POS_FL_W_LAMP", "POS_FR_W_LAMP", "POS_RL_W_LAMP", "POS_RR_W_LAMP")
+
+
+def decode_tpms11(tpms11) -> tuple:
+  """(pressures FL/FR/RL/RR, unit code, warning lamp on, per-wheel low flags) as the cluster shows them."""
+  pressures = tuple(int(tpms11.get(name, 0)) for name in TPMS_WHEELS)
+  low = tuple(bool(tpms11.get(name, 0)) for name in TPMS_LOW_LAMPS)
+  return pressures, int(tpms11.get("UNIT", 0)), bool(tpms11.get("TPMS_W_LAMP", 0)), low
 
 
 def front_wipers_running(cgw1, cgw2) -> bool:
@@ -197,6 +208,7 @@ class CarState(CarStateBase):
     self.drive_mode = None
     self.parking_sensors = None  # (zone levels, CAN boot-time stamp) once PAS11 is seen
     self.wipers = None  # (front wipers running, CAN boot-time stamp) on cars in WIPER_CARS
+    self.tires = None  # (decode_tpms11(...), CAN boot-time stamp) on cars in TPMS_CARS
     self.ioniq6_bsm_sources = (Ioniq6BlindspotSources()
                                if CP.carFingerprint == CAR.HYUNDAI_IONIQ_6 and CP.openpilotLongitudinalControl else None)
     self.ioniq6_bsm_now_ns = 0
@@ -424,6 +436,9 @@ class CarState(CarStateBase):
       if self.CP.carFingerprint in WIPER_CARS and "CF_Gway_WiperLowSw" in cp.vl["CGW1"]:
         stamp = cp.ts_nanos["CGW1"]["CF_Gway_WiperLowSw"]
         self.wipers = (front_wipers_running(cp.vl["CGW1"], cp.vl["CGW2"]), stamp) if stamp > 0 else None
+      if self.CP.carFingerprint in TPMS_CARS and "TPMS11" in cp.vl:
+        stamp = cp.ts_nanos["TPMS11"]["PRESSURE_FL"]
+        self.tires = (decode_tpms11(cp.vl["TPMS11"]), stamp) if stamp > 0 else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
     from opendbc.car.hyundai.classic_long_aol import independent_buttons_qualified
     from opendbc.car.hyundai.blended_stock_aol import qualified_alpha
@@ -918,6 +933,9 @@ class CarState(CarStateBase):
     # Factory parking sensors: sent only while the parking system is active, never frequency-checked.
     if "PAS11" in known and pt_signals is None:
       msgs.append(("PAS11", math.nan))
+    # Tire pressures for the StarPilot app (not the car's screen); periodic but never frequency-checked.
+    if CP.carFingerprint in TPMS_CARS and pt_signals is None:
+      msgs.append(("TPMS11", math.nan))
 
     parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, 0, signals=pt_signals),

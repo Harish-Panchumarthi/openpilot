@@ -16,6 +16,9 @@ REAR_BELT_MAX_AGE_NS = 2_000_000_000
 REAR_SEATS = 3
 # CGW1 is sent at 10 Hz.
 WIPER_MAX_AGE_NS = 1_000_000_000
+# TPMS11 arrives about 5 times a second.
+TIRE_MAX_AGE_NS = 2_000_000_000
+TIRES = 4
 DRIVE_MODE_ECO = 4
 DRIVE_MODE_SPORT = 5
 
@@ -32,6 +35,8 @@ def compose(cp, parsed, state, message, *, car_state_stamp):
       message = write_rear_belts(parsed, state, message, car_state_stamp=car_state_stamp)
     if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'wipers', None) is not None:
       message = write_wipers(parsed, state, message, car_state_stamp=car_state_stamp)
+    if cp.brand == 'hyundai' and not cp.notCar and getattr(parsed, 'tires', None) is not None:
+      message = write_tires(parsed, state, message, car_state_stamp=car_state_stamp)
     return message
   message = write_stop_sign(parsed, state, message, car_state_stamp=car_state_stamp)
   return write_drive_mode(parsed, state, message)
@@ -80,6 +85,27 @@ def write_wipers(parsed, state, message, *, car_state_stamp):
     age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[1]
     fresh = 0 <= age <= WIPER_MAX_AGE_NS
   message.starpilotCarState.wipersRunning = bool(fresh and observation[0])
+  return message
+
+
+def write_tires(parsed, state, message, *, car_state_stamp):
+  """Tire pressures as the cluster shows them, for the StarPilot app only (never on the driving screen)."""
+  if message is None:
+    message = messaging.new_message('starpilotCarState', valid=bool(state.canValid), logMonoTime=car_state_stamp)
+    message.starpilotCarState.sourceCarStateMonoTime = car_state_stamp
+  observation = getattr(parsed, 'tires', None)
+  fresh = False
+  if (type(observation) is tuple and len(observation) == 2 and type(observation[1]) is int and
+      type(observation[0]) is tuple and len(observation[0]) == 4 and len(observation[0][0]) == TIRES and
+      len(observation[0][3]) == TIRES and state.canValid and not state.canTimeout):
+    age = time.clock_gettime_ns(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC)) - observation[1]
+    fresh = 0 <= age <= TIRE_MAX_AGE_NS
+  pressures, unit, warning, low = observation[0] if fresh else ((0,) * TIRES, 0, False, (False,) * TIRES)
+  message.starpilotCarState.tiresAvailable = fresh
+  message.starpilotCarState.tirePressures = [max(0, min(255, int(value))) for value in pressures]
+  message.starpilotCarState.tirePressureUnit = max(0, min(255, int(unit)))
+  message.starpilotCarState.tireWarning = bool(warning)
+  message.starpilotCarState.tiresLow = [bool(value) for value in low]
   return message
 
 

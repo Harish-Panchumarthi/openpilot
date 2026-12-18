@@ -27,7 +27,7 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 10
+ANALYSIS_VERSION = 11
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
@@ -35,6 +35,59 @@ WARNING_EVENTS = {'fcw': 'collisionWarning', 'stockFcw': 'collisionWarning', 'st
 ALERT_MOMENTS = {'No Lane Detected': 'noLane', 'Late Stop Ahead': 'lateStop', 'Car Detected in Blindspot': 'blindspotBlocked',
                  'Lane Ends Ahead': 'laneEnds'}
 MAX_MODEL_METADATA_SECONDS = 4.0
+# Trip report: lane changes and holds from the on-screen alert text (selfdriveState is in every qlog).
+LANE_CHANGE_ALERTS = frozenset(('Changing Lanes', 'Lane Found', 'Lane Clear'))
+TRIP_ALERT_COUNTS = {'Car Detected in Blindspot': 'blindspotHolds', 'No Lane Detected': 'noLaneHolds',
+                     'Lane Ends Ahead': 'laneEndWarnings', 'Merging Traffic Ahead': 'mergingWarnings'}
+GAP_MIN_SPEED = 8.0  # m/s: following gap is averaged while engaged above about 18 mph
+GAP_MAX_S = 5.0
+
+
+class TripReport:
+  """Per-drive counts for the app's trip report. Display only."""
+
+  def __init__(self):
+    self.counts = dict.fromkeys(('laneChanges', 'autoLaneChanges', *TRIP_ALERT_COUNTS.values()), 0)
+    self.rain_s = 0.0
+    self.previous_wipers = None  # (stamp, running)
+    self.gap_sum = 0.0
+    self.gap_samples = 0
+    self.speed = 0.0
+    self.enabled = False
+    self.last_text = ''
+    self.auto_pending = False
+
+  def alert(self, text: str) -> None:
+    if text == self.last_text:
+      return
+    if text.startswith('Auto Lane Change'):
+      self.auto_pending = True  # the countdown is showing; the change that follows was automatic
+    elif text in LANE_CHANGE_ALERTS:
+      if self.last_text not in LANE_CHANGE_ALERTS:
+        self.counts['laneChanges'] += 1
+        self.counts['autoLaneChanges'] += self.auto_pending
+      self.auto_pending = False
+    elif text in TRIP_ALERT_COUNTS:
+      self.counts[TRIP_ALERT_COUNTS[text]] += 1  # a hold may interrupt a countdown; keep its pending state
+    else:
+      self.auto_pending = False
+    self.last_text = text
+
+  def wipers(self, stamp: int, running: bool) -> None:
+    if self.previous_wipers is not None and self.previous_wipers[1]:
+      delta = (stamp - self.previous_wipers[0]) / 1e9
+      if 0 < delta <= MAX_PAIR_SECONDS:
+        self.rain_s += delta
+    self.previous_wipers = (stamp, running)
+
+  def lead(self, present: bool, distance: float) -> None:
+    if self.enabled and present and self.speed >= GAP_MIN_SPEED and math.isfinite(distance) and distance > 0:
+      self.gap_sum += min(distance / self.speed, GAP_MAX_S)
+      self.gap_samples += 1
+
+  def result(self) -> dict:
+    return {**self.counts, 'rainSeconds': round(self.rain_s, 1),
+            'averageGapSeconds': round(self.gap_sum / self.gap_samples, 2) if self.gap_samples >= 20 else None}
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'
 LOGS = {'qlog.zst': 'zst', 'qlog.bz2': 'bz2', 'rlog.zst': 'zst', 'rlog.bz2': 'bz2'}
@@ -325,7 +378,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
   result = {'routeId': route.get('routeId') if isinstance(route, dict) else None,
             'startTime': None, 'endTime': None, 'distanceMeters': None, 'durationSeconds': None,
             'engagedSeconds': None, 'engagedPercent': None, 'aolSeconds': None, 'aolPercent': None, 'model': None,
-            'distractedMoments': None, 'unresponsiveMoments': None, 'moments': [],
+            'distractedMoments': None, 'unresponsiveMoments': None, 'moments': [], 'trip': None,
             'complete': False, 'partial': False, 'reason': None, 'segmentCount': 0, 'analysisVersion': ANALYSIS_VERSION}
   segment_count = len(route.get('segments', [])) if isinstance(route, dict) else 0
   deadline = time.monotonic() + min(120.0, max(60.0, segment_count * 14.0))
@@ -385,6 +438,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
     was_enabled = None
     pedals = (False, False)
     last_alert = ''
+    trip = TripReport()
 
     def moment(stamp: int, kind: str, segment: str, number: int) -> None:
       if len(moments) < MAX_MOMENTS and stamp - last_moment.get(kind, -MOMENT_DEBOUNCE_NS) >= MOMENT_DEBOUNCE_NS:
@@ -404,7 +458,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
         events = decode_segment(compressed, codec, cancelled=lambda: not allowed(),
                                 retain=frozenset(('clocks', 'initData', 'logMessage', 'modelV2', 'drivingModelData',
                                                   'carState', 'selfdriveState', 'carControl', 'onroadEvents', 'sentinel',
-                                                  'gpsLocation', 'gpsLocationExternal')))
+                                                  'gpsLocation', 'gpsLocationExternal', 'radarState', 'starpilotCarState')))
       except LogDecodeCancelled:
         raise
       except LogDecodeError:
@@ -465,6 +519,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
             previous_car = None
             continue
           speed = max(0.0, speed)
+          trip.speed = speed
           pedals = (bool(event.carState.brakePressed), bool(event.carState.steeringPressed))
           if previous_car is not None:
             delta = (stamp - previous_car[0]) / 1e9
@@ -492,6 +547,8 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
           last_state = stamp
           previous_state = stamp, bool(event.selfdriveState.enabled)
           enabled = bool(event.selfdriveState.enabled)
+          trip.enabled = enabled
+          trip.alert(str(event.selfdriveState.alertText1))
           if was_enabled and not enabled:
             moment(stamp, 'takeoverBrake' if pedals[0] else 'takeoverSteer' if pedals[1] else 'disengaged', name, index)
           was_enabled = enabled
@@ -499,6 +556,10 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
           if alert in ALERT_MOMENTS and alert != last_alert:
             moment(stamp, ALERT_MOMENTS[alert], name, index)
           last_alert = alert
+        elif kind == 'radarState':
+          trip.lead(bool(event.radarState.leadOne.status), float(event.radarState.leadOne.dRel))
+        elif kind == 'starpilotCarState':
+          trip.wipers(stamp, bool(event.starpilotCarState.wipersRunning))
         elif kind == 'onroadEvents':
           if last_attention is not None and not 0 < (stamp - last_attention) / 1e9 <= 5:
             attention_gap = True
@@ -548,6 +609,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
                           'driveSeconds': round(max(0, stamp - first) / 1e9, 1)}
                          for stamp, kind, segment, number in moments]
     result['model'] = _model_label(model_outputs, model_loads, model)
+    result['trip'] = trip.result()
     if first_attention is not None and last_attention is not None and not attention_gap and \
        first_attention - first <= 5 * 1e9 and last - last_attention <= 5 * 1e9:
       result['distractedMoments'] = distracted

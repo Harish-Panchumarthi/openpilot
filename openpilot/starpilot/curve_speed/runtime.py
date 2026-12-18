@@ -41,6 +41,7 @@ class Frame:
   brake_pressed: bool
   drive_id: int = 0
   following_lead: bool | None = None
+  weather_reduction: float = 0.0  # fraction of comfort lateral acceleration given up (wet road), 0..1
 
 
 @dataclass(frozen=True)
@@ -291,7 +292,7 @@ class Runtime:
       self.was_long_active = frame.long_active
       return self._result(None, None, 0.0, 'invalid_numeric_input', False, now)
     try:
-      envelope = evaluate(frame.profile, self.curve, frame.cruise_mps)
+      envelope = evaluate(frame.profile, self.curve, frame.cruise_mps, weather_reduction=frame.weather_reduction)
     except (ValueError, OverflowError):
       self.filter.reset()
       self.clear_ns = 0

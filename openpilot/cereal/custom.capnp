@@ -286,6 +286,11 @@ struct StarPilotCarState @0xf35cc4560bbf6ec2 {
   driverBeltIndicator @48 :UInt8;
   rearBeltIndicators @49 :List(UInt8);  # [rearLeft, rearCenter, rearRight]
   wipersRunning @50 :Bool;  # front wipers on or moving (Hyundai CGW1/CGW2, verified cars only)
+  tiresAvailable @51 :Bool;  # fresh TPMS11 data (Hyundai, verified cars only)
+  tirePressures @52 :List(UInt8);  # [frontLeft, frontRight, rearLeft, rearRight] in tirePressureUnit
+  tirePressureUnit @53 :UInt8;  # TPMS11 UNIT code; 0 = psi
+  tireWarning @54 :Bool;  # the car's low tire pressure lamp
+  tiresLow @55 :List(Bool);  # per-wheel low flags, same order
 }
 
 struct StarPilotLongitudinalPlan @0xda96579883444c35 {
@@ -1109,6 +1114,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
       noLane @4;
       noLaneWaiting @5;  # no lane yet; the change starts by itself once one is detected (signal still on)
       pocketAhead @6;  # turn-pocket mode: the pocket ahead is not full width yet; the change starts as it opens
+      blindspotWaiting @7;  # a car is in the blind spot; the change starts by itself once it clears (signal still on)
     }
 
     enum Direction {

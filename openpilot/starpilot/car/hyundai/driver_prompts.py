@@ -57,11 +57,14 @@ ROUTE_LANE_EVENT = 'routeLaneGuidance'
 TURN_HELD_EVENT = 'turnHeldBlindspot'
 TURN_BLINDSPOT_EVENT = 'turnBlindspot'
 LANE_ENDS_EVENT = 'laneEnds'
+MERGING_EVENT = 'mergingTraffic'
+BREAK_EVENT = 'breakReminder'
 TUNE_UPDATED_EVENT = 'steeringTuneUpdated'  # Auto Learn auto-applied a repeated finding while parked
 TUNE_NOTICE_S = 6.0
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT, LANE_ENDS_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT, LANE_ENDS_EVENT,
+               MERGING_EVENT, BREAK_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
@@ -544,8 +547,14 @@ class DriverPrompts:
     self.params = params
     self.passing = PassingAssist()
     self.return_right = ReturnRightAssist()
-    from openpilot.starpilot.lateral.lane_ending import LaneEndingWarning
+    from openpilot.starpilot.lateral.lane_ending import LaneEndingWarning, merging_side
     self.lane_ending = LaneEndingWarning()
+    self.merging = LaneEndingWarning(merging_side)
+    from openpilot.starpilot.driver_break import BreakReminder
+    self.break_reminder = BreakReminder()
+    from openpilot.starpilot.vehicle_status import VehicleStatusRecorder
+    self.vehicle_status = VehicleStatusRecorder()
+    self.vehicle_status_ns = 0
     self.last_ns = 0
     self.next_refresh_ns = 0
     self.passing_enabled = False
@@ -721,14 +730,33 @@ class DriverPrompts:
           alerts.append(_alert("Vehicle Passed", "Right Lane Clear - Signal Right to Move Back", AlertSize.mid,
                                AudibleAlert.prompt, PROMPT_DURATION, f"{RETURN_RIGHT_EVENT}/warning", RETURN_RIGHT_EVENT))
       try:
-        ends = 0
+        ends = merging = 0
         if sm.valid['modelV2']:
-          ends = self.lane_ending.update(
-            dt, enabled=bool(engaged and CS.canValid and not CS.canTimeout), model=sm['modelV2'], v_ego=float(CS.vEgo),
-            signaling=bool(CS.leftBlinker or CS.rightBlinker),
-            lane_change_active=sm['modelV2'].meta.laneChangeState != log.LaneChangeState.off)
+          lane_inputs = {'enabled': bool(engaged and CS.canValid and not CS.canTimeout), 'model': sm['modelV2'],
+                         'v_ego': float(CS.vEgo), 'signaling': bool(CS.leftBlinker or CS.rightBlinker),
+                         'lane_change_active': sm['modelV2'].meta.laneChangeState != log.LaneChangeState.off}
+          ends = self.lane_ending.update(dt, **lane_inputs)
+          merging = self.merging.update(dt, **lane_inputs)
       except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
-        ends = 0  # the lane-ending warning is independent of the other prompts
+        ends = merging = 0  # the lane warnings are independent of the other prompts
+      if now_ns - self.vehicle_status_ns >= 1_000_000_000:
+        # Tires and wipers for the StarPilot app only; saved at most every 10 s.
+        self.vehicle_status_ns = now_ns
+        try:
+          self.vehicle_status.update(sm, now_ns)
+        except Exception:
+          pass
+      try:
+        hours = self.break_reminder.update(dt, v_ego=float(CS.vEgo))
+      except (TypeError, ValueError, OverflowError):
+        hours = 0
+      if hours:
+        alerts.append(_alert("Time for a Break?", f"Driving for {hours} hour{'s' if hours != 1 else ''} - Consider a Rest Stop",
+                             AlertSize.mid, AudibleAlert.prompt, PROMPT_DURATION, f"{BREAK_EVENT}/warning", BREAK_EVENT))
+      if merging in (-1, 1) and ends not in (-1, 1):
+        side = "Right" if merging > 0 else "Left"
+        alerts.append(_alert("Merging Traffic Ahead", f"Lane Joins From the {side} - Watch for Cars", AlertSize.mid,
+                             AudibleAlert.prompt, PROMPT_DURATION, f"{MERGING_EVENT}/warning", MERGING_EVENT))
       if ends in (-1, 1):
         merge = "Left" if ends > 0 else "Right"
         alerts.append(_alert("Lane Ends Ahead", f"Merge {merge} When Clear - Signal {merge}", AlertSize.mid,

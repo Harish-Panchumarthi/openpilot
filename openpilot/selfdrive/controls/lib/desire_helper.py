@@ -115,16 +115,17 @@ class DesireHelper:
           self.pre_lane_change_timer += DT_MDL
         auto_ready = (self.policy.auto_lane_change and engaged and auto_evidence and not self.auto_signal_blocked and
                       self.pre_lane_change_timer >= self.policy.auto_delay_s)
+        auto_waits = self.policy.auto_lane_change and engaged and not self.auto_signal_blocked
+        # A nudge while the change can't start yet (no lane, or a car in the blind spot) is kept for this signal.
+        if torque_applied and (not lane_available or blindspot_detected):
+          self.nudge_armed = True
         if blindspot_detected:
-          self.auto_status = "blindspotBlocked"
+          self.auto_status = "blindspotWaiting" if (self.nudge_armed or auto_waits) else "blindspotBlocked"
         elif self.policy.auto_lane_change and engaged:
           self.auto_status = "waitingForDelay" if auto_evidence and not self.auto_signal_blocked else "laneUnavailable"
         # Tell the driver why a nudge is ignored instead of the usual "steer to confirm" prompt.
         # While a new signal's lane is still being confirmed, keep quiet rather than flash "No Lane".
-        if torque_applied and not lane_available:
-          self.nudge_armed = True
         if not blindspot_detected and not lane_available and not lane_pending and not auto_ready:
-          auto_waits = self.policy.auto_lane_change and engaged and not self.auto_signal_blocked
           self.auto_status = "noLaneWaiting" if (self.nudge_armed or auto_waits) else "noLane"
         if pocket and not blindspot_detected and not lane_available and not auto_ready:
           self.auto_status = "pocketAhead"  # turn-pocket mode: waiting for the pocket to open beside the car

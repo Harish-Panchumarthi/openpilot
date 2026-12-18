@@ -8,6 +8,7 @@ import { SoftwareStatusFeed } from "./software-status.js"
 import { ModelStatusFeed } from "./models.js"
 import { DriveStatsFeed } from "./drive-stats.js"
 import { WeatherVitals } from "./weather.js"
+import { VehicleStatusFeed, vehicleSummary } from "./vehicle-status.js"
 
 // The six lightweight motifs follow the original Galaxy Personal Records row.
 const RECORD_ART = {
@@ -87,6 +88,21 @@ export function driveMoments(moments) {
     })
 }
 
+export function tripReport(trip) {
+  if (!trip || typeof trip !== "object" || !Number.isInteger(trip.laneChanges)) return null
+  const lines = []
+  lines.push(`${counted(trip.laneChanges, "lane change")}${trip.autoLaneChanges ? ` (${trip.autoLaneChanges} automatic)` : ""}`)
+  const holds = [[trip.blindspotHolds, "held for the blind spot"], [trip.noLaneHolds, "waited for a lane"]]
+    .filter(([value]) => value > 0).map(([value, label]) => `${value} ${label}`)
+  if (holds.length) lines.push(holds.join(" · "))
+  const warnings = [[trip.laneEndWarnings, "lane ending"], [trip.mergingWarnings, "merging traffic"]]
+    .filter(([value]) => value > 0).map(([value, label]) => `${counted(value, label + " warning")}`)
+  if (warnings.length) lines.push(warnings.join(" · "))
+  if (trip.rainSeconds >= 60) lines.push(`${Math.round(trip.rainSeconds / 60)} min in rain`)
+  if (Number.isFinite(trip.averageGapSeconds)) lines.push(`Average following gap ${trip.averageGapSeconds.toFixed(1)} s`)
+  return lines
+}
+
 export function driveSummary(feed) {
   const data = feed.status === "ready" ? feed.data : null
   if (!data) return null
@@ -115,7 +131,7 @@ export function driveSummary(feed) {
       average: measure(last.distanceMeters === null || !(last.durationSeconds > 0) ? null : last.distanceMeters / last.durationSeconds * (isMetric ? 3.6 : 2.236936), isMetric ? " km/h" : " mph"),
       model: modelLabel(last.model), distracted: last.distractedMoments === null ? "Unavailable" : String(last.distractedMoments),
       unresponsive: last.unresponsiveMoments === null ? "Unavailable" : String(last.unresponsiveMoments),
-      moments: driveMoments(last.moments) },
+      moments: driveMoments(last.moments), trip: tripReport(last.trip) },
     totals: { distance: distance(data.totals.distanceMeters, isMetric), duration: hours(data.totals.durationSeconds),
       engaged: duration(data.totals.engagedSeconds), drives: data.totals.drives,
       aol: duration(data.totals.aolSeconds), aolDrives: data.totals.aolDrives ?? 0 },
@@ -186,10 +202,12 @@ export const Home = {
     model: { data: null, status: "idle", error: "" },
     software: { data: null, status: "idle", error: "" },
     drives: { data: null, status: "idle", error: "", busy: false },
+    vehicleStatus: { data: null, status: "idle", error: "" },
   }),
   computed: {
     summary() { return homeSummary(this.monitor, this.model, this.software) },
     driving() { return driveSummary(this.drives) },
+    vehicle() { return vehicleSummary(this.vehicleStatus) },
     visibleModels() { return this.showAllModels ? this.driving?.models || [] : (this.driving?.models || []).slice(0, 6) },
     selectedModel() { return this.driving?.models[this.activeModel] || this.driving?.models[0] || null },
   },
@@ -199,6 +217,7 @@ export const Home = {
     this.modelFeed = new ModelStatusFeed({ publish: (update) => Object.assign(this.model, update), unauthorized: revoked })
     this.softwareFeed = new SoftwareStatusFeed({ includeHistory: false, publish: (update) => Object.assign(this.software, update), unauthorized: revoked })
     this.driveFeed = new DriveStatsFeed({ publish: (update) => Object.assign(this.drives, update), unauthorized: revoked })
+    this.vehicleFeed = new VehicleStatusFeed({ publish: (update) => Object.assign(this.vehicleStatus, update), unauthorized: revoked })
   },
   mounted() {
     this.visibility = () => { if (document.hidden) this.stopFeeds(); else this.startFeeds() }
@@ -215,12 +234,14 @@ export const Home = {
       this.modelFeed.start()
       this.softwareFeed.start()
       this.driveFeed.start()
+      this.vehicleFeed.start()
     },
     stopFeeds() {
       this.monitorFeed.stop()
       this.modelFeed.stop()
       this.softwareFeed.stop()
       this.driveFeed.stop()
+      this.vehicleFeed.stop()
       this.monitor.snapshot = null
       this.monitor.status = "idle"
     },
@@ -256,6 +277,8 @@ export const Home = {
             <p class="gx-home__subtle">{{ driving.last.aol }} AOL steering only · {{ driving.last.aolDuration }}</p>
             <div class="gx-home__attention"><span class="gx-home__model-tag"><i class="bi bi-cpu"></i> {{ driving.last.model }}</span><span><i class="bi bi-eye"></i> {{ driving.last.distracted === "Unavailable" ? "Attention data unavailable" : driving.last.distracted + " distracted " + (driving.last.distracted === "1" ? "moment" : "moments") }}</span>
               <span><i class="bi bi-exclamation-triangle"></i> {{ driving.last.unresponsive }} unresponsive {{ driving.last.unresponsive === "1" ? "moment" : "moments" }}</span></div>
+            <div v-if="driving.last.trip" class="gx-home__trip"><h3>Trip report</h3>
+              <ul><li v-for="(line, index) in driving.last.trip" :key="index">{{ line }}</li></ul></div>
             <div v-if="driving.last.moments.length" class="gx-home__moments">
               <h3>Moments to review</h3>
               <ul><li v-for="(item, index) in driving.last.moments" :key="index">
@@ -346,6 +369,16 @@ export const Home = {
         <div class="gx-home__section-title"><span></span>Your device</div>
         <LocalAccess ref="localAccess" :mode="mode" :on-unauthorized="unauthorized" />
         <div class="gx-home__grid">
+          <section v-if="vehicle" class="gx-card gx-home__card gx-home__vehicle">
+            <div class="gx-section__header"><i class="bi bi-car-front"></i><h2 class="gx-section__title">Vehicle</h2></div>
+            <div v-if="vehicle.tires" class="gx-home__tires">
+              <div v-for="tire in vehicle.tires" :key="tire.label" :class="{ 'is-low': tire.low }"><strong>{{ tire.value }}</strong><span>{{ tire.label }}</span></div>
+            </div>
+            <p v-else class="gx-home__subtle">Tire pressure appears after a drive.</p>
+            <p v-if="vehicle.warning" class="gx-home__tire-warning"><i class="bi bi-exclamation-triangle"></i> {{ vehicle.warning }}</p>
+            <p v-if="vehicle.rain"><i class="bi bi-cloud-rain"></i> {{ vehicle.rain }}</p>
+            <small>{{ vehicle.updated }}</small>
+          </section>
           <section class="gx-card gx-home__card">
             <div class="gx-section__header"><i class="bi bi-activity"></i><h2 class="gx-section__title">System</h2></div>
             <p v-if="!summary.system.available" role="status">Live system status unavailable.</p>

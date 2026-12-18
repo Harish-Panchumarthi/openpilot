@@ -61,6 +61,23 @@ def _valid_moments(value: object) -> bool:
   return True
 
 
+TRIP_COUNTS = ('laneChanges', 'autoLaneChanges', 'blindspotHolds', 'noLaneHolds', 'laneEndWarnings', 'mergingWarnings')
+
+
+def _valid_trip(value: object) -> bool:
+  """The per-drive trip report from drive_analysis.TripReport; optional on a record."""
+  if not isinstance(value, dict) or set(value) != {*TRIP_COUNTS, 'rainSeconds', 'averageGapSeconds'}:
+    return False
+  if any(type(value[key]) is not int or not 0 <= value[key] <= 100_000 for key in TRIP_COUNTS):
+    return False
+  if value['autoLaneChanges'] > value['laneChanges']:
+    return False
+  if _finite(value['rainSeconds']) is None or value['rainSeconds'] < 0:
+    return False
+  gap = value['averageGapSeconds']
+  return gap is None or (_finite(gap) is not None and 0 < gap <= 5)
+
+
 def _valid_record(value: object) -> bool:
   if not isinstance(value, dict) or type(value.get('routeId')) is not str or len(value['routeId']) > 180:
     return False
@@ -80,6 +97,8 @@ def _valid_record(value: object) -> bool:
     if value.get(key) is not None and (type(value[key]) is not int or value[key] < 0):
       return False
   if not _valid_moments(value.get('moments', [])):
+    return False
+  if value.get('trip') is not None and not _valid_trip(value['trip']):
     return False
   if value.get('model') is not None and (type(value['model']) is not str or len(value['model']) > 120):
     return False
@@ -490,6 +509,8 @@ class DriveStatsOwner:
                     'durationSeconds', 'engagedSeconds', 'engagedPercent', 'aolSeconds', 'aolPercent', 'model',
                     'distractedMoments', 'unresponsiveMoments', 'complete', 'reason', 'segmentCount')}
           record['moments'] = result.get('moments') or []
+          if _valid_trip(result.get('trip')):
+            record['trip'] = result['trip']
           if self.clips is not None and record['moments']:
             try:
               self.clips.queue_moment_clips(record['moments'], end_time=record.get('endTime'))

@@ -28,6 +28,7 @@ class Phase(IntEnum):
   NO_LANE = 4  # signal on, but no adjacent lane: a nudge will not start a change
   NO_LANE_WAITING = 5  # no lane yet; the change starts by itself once one is detected while the signal stays on
   POCKET_AHEAD = 6  # turn-pocket mode: the pocket ahead is not full width yet; the change starts as it opens
+  BLINDSPOT_WAITING = 7  # a car is in the blind spot; the change starts by itself once it clears
 
 
 class Direction(IntEnum):
@@ -140,7 +141,8 @@ def alert_wording(status: LaneChangeStatus | None, model, now_mono_ns: int, recv
           Phase.BLINDSPOT_BLOCKED: ("Car Detected in Blindspot", ""),
           Phase.NO_LANE: ("No Lane Detected", "Steer once to change lanes when a lane appears"),
           Phase.NO_LANE_WAITING: ("No Lane Detected", "Waiting; will change lanes when a lane appears"),
-          Phase.POCKET_AHEAD: ("Turn Lane Ahead", "Moving over as it opens")}[status.phase]
+          Phase.POCKET_AHEAD: ("Turn Lane Ahead", "Moving over as it opens"),
+          Phase.BLINDSPOT_WAITING: ("Car Detected in Blindspot", "Waiting; will change lanes when clear")}[status.phase]
 
 
 def countdown_wording(status: LaneChangeStatus) -> tuple[str, str]:

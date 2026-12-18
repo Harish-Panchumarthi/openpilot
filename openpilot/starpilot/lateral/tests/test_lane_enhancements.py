@@ -165,5 +165,115 @@ class WetRoadTests(unittest.TestCase):
     self.assertTrue(front_wipers_running({}, {"CF_Gway_WiperParkPosition": 0}))  # AUTO or intermittent mid-wipe
 
 
+
+class BlindspotWaitTests(unittest.TestCase):
+  def signal(self, **changes):
+    return car(vEgo=25., leftBlinker=True, **changes)
+
+  def start(self, policy=None, **inputs):
+    helper = DesireHelper(policy or LaneChangePolicy())
+    helper.update(car(vEgo=25., leftBlinker=False), True, 0., **inputs)
+    helper.update(self.signal(), True, 0., lane_available=True, **inputs)
+    return helper
+
+  def test_a_nudge_while_blocked_waits_for_the_blind_spot_to_clear(self):
+    helper = self.start()
+    blocked = self.signal(leftBlindspot=True)
+    helper.update(self.signal(leftBlindspot=True, steeringPressed=True, steeringTorque=1.), True, 0., lane_available=True)
+    for _ in range(40):  # hands off; the car stays in the blind spot
+      helper.update(blocked, True, 0., lane_available=True)
+    self.assertEqual((helper.lane_change_state, helper.auto_status), (log.LaneChangeState.preLaneChange, "blindspotWaiting"))
+    helper.update(self.signal(), True, 0., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.laneChangeStarting)
+
+  def test_without_a_nudge_it_only_reports_the_car(self):
+    helper = self.start()
+    for _ in range(5):
+      helper.update(self.signal(leftBlindspot=True), True, 0., lane_available=True)
+    self.assertEqual(helper.auto_status, "blindspotBlocked")
+    helper.update(self.signal(), True, 0., lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)
+
+  def test_automatic_lane_change_waits_and_counts_down_after_it_clears(self):
+    helper = self.start(LaneChangePolicy(auto_lane_change=True), engaged=True)
+    for _ in range(40):
+      helper.update(self.signal(leftBlindspot=True), True, 0., auto_evidence=True, engaged=True, lane_available=True)
+    self.assertEqual(helper.auto_status, "blindspotWaiting")
+    helper.update(self.signal(), True, 0., auto_evidence=True, engaged=True, lane_available=True)
+    self.assertEqual(helper.lane_change_state, log.LaneChangeState.preLaneChange)  # the countdown starts over
+    self.assertEqual(helper.auto_status, "waitingForDelay")
+
+  def test_signal_off_forgets_it_and_the_wording(self):
+    helper = self.start()
+    helper.update(self.signal(leftBlindspot=True, steeringPressed=True, steeringTorque=1.), True, 0., lane_available=True)
+    helper.update(car(vEgo=25., leftBlinker=False), True, 0.)
+    self.assertFalse(helper.nudge_armed)
+    status = LaneChangeStatus("s", 1, 7, 100, 1_000, 2_000, Phase.BLINDSPOT_WAITING, Direction.LEFT, False, True)
+    frame = SimpleNamespace(frameId=7, timestampEof=100, meta=SimpleNamespace(laneChangeDirection="left"))
+    self.assertEqual(alert_wording(status, frame, 1_050, 1_050),
+                     ("Car Detected in Blindspot", "Waiting; will change lanes when clear"))
+
+
+class MergingTrafficTests(unittest.TestCase):
+  def test_the_lane_beside_ending_into_ours(self):
+    right = model()
+    right.laneLines[3] = closing(40., 100., 5.5, 2.0)
+    self.assertEqual(lane_ending.merging_side(right, 25.), 1)
+    left = model()
+    left.laneLines[0] = closing(40., 100., -5.5, -2.0)
+    self.assertEqual(lane_ending.merging_side(left, 25.), -1)
+    self.assertEqual(lane_ending.merging_side(model(), 25.), 0)
+    self.assertEqual(lane_ending.merging_side(right, 8.), 0)
+    faint = model()
+    faint.laneLines[3] = closing(40., 100., 5.5, 2.0)
+    faint.laneLineProbs[3] = 0.2
+    self.assertEqual(lane_ending.merging_side(faint, 25.), 0)
+
+  def test_own_lane_ending_is_not_merging_traffic(self):
+    self.assertEqual(lane_ending.merging_side(right_lane_drop(), 25.), 0)
+
+
+class BreakReminderTests(unittest.TestCase):
+  def drive(self, reminder, seconds, speed):
+    shown = []
+    for _ in range(int(seconds / 0.1)):
+      hours = reminder.update(0.1, v_ego=speed)
+      if hours:
+        shown.append(hours)
+    return shown
+
+  def test_after_two_hours_then_hourly(self):
+    from openpilot.starpilot.driver_break import BreakReminder
+    reminder = BreakReminder()
+    self.assertEqual(self.drive(reminder, 2 * 3600 - 10, 25.), [])
+    self.assertEqual(self.drive(reminder, 20, 25.), [2])
+    self.assertEqual(self.drive(reminder, 3600, 25.), [3])
+
+  def test_short_stops_do_not_reset_but_a_real_break_does(self):
+    from openpilot.starpilot.driver_break import BreakReminder
+    reminder = BreakReminder()
+    self.drive(reminder, 3600, 25.)
+    self.drive(reminder, 5 * 60, 0.)  # traffic light, fuel
+    self.assertEqual(self.drive(reminder, 3600 + 10, 25.), [2])
+    self.drive(reminder, 20 * 60, 0.)  # a real break
+    self.assertEqual(self.drive(reminder, 3600, 25.), [])
+
+
+class WetCurveTests(WetRoadTests):
+  def test_wet_hold_drives_the_curve_reduction(self):
+    hold = wet_road.WetHold()
+    self.assertTrue(hold.update(SANTA_FE, submaster(10**9, True), 10**9))
+    self.assertTrue(hold.update(SANTA_FE, submaster(20 * 10**9, False), 20 * 10**9))
+    self.assertFalse(hold.update(SANTA_FE, submaster(45 * 10**9, False), 45 * 10**9))
+    other = SimpleNamespace(**{**vars(SANTA_FE), 'carFingerprint': 'HYUNDAI_SONATA'})
+    self.assertFalse(wet_road.WetHold().update(other, submaster(10**9, True), 10**9))
+
+  def test_wet_corners_are_planned_slower(self):
+    from openpilot.starpilot.curve_speed.target import evaluate
+    import inspect
+    self.assertIn('weather_reduction', inspect.signature(evaluate).parameters)
+    self.assertTrue(0 < wet_road.WET_CURVE_REDUCTION < 0.5)
+
+
 if __name__ == '__main__':
   unittest.main()

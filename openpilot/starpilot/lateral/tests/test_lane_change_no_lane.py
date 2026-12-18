@@ -56,7 +56,7 @@ class NoLaneTests(unittest.TestCase):
     self.assertEqual(helper.auto_status, "noLane")  # signal only: a nudge is still needed
     self.assertEqual(nudge_right(True).auto_status, "manualRequired")
     # A car in the blind spot is the more urgent message.
-    self.assertEqual(nudge_right(False, rightBlindspot=True).auto_status, "blindspotBlocked")
+    self.assertEqual(nudge_right(False, rightBlindspot=True).auto_status, "blindspotWaiting")  # the nudge is kept
 
   def test_no_lane_wording(self):
     from openpilot.starpilot.lateral import lane_change_status_wire as wire

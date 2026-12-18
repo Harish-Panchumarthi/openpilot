@@ -363,7 +363,7 @@ class CountdownTests(unittest.TestCase):
     self.assertEqual((helper.auto_status, helper.auto_remaining_s), ("laneUnavailable", 0.))
     blocked = SimpleNamespace(**{**vars(signal), "leftBlindspot": True})
     helper.update(blocked, True, 0., auto_evidence=True, engaged=True)
-    self.assertEqual((helper.auto_status, helper.auto_remaining_s), ("blindspotBlocked", 0.))
+    self.assertEqual((helper.auto_status, helper.auto_remaining_s), ("blindspotWaiting", 0.))
     helper.update(signal, True, 0., auto_evidence=True, engaged=True)
     self.assertAlmostEqual(helper.auto_remaining_s, 1.0 - DT_MDL)  # starts over
 

@@ -164,7 +164,7 @@ class LaneChangeTests(unittest.TestCase):
   def test_blind_spot_blocks_the_change(self):
     states = self.drive(5., rightBlindspot=True)
     self.assertNotIn(log.LaneChangeState.laneChangeStarting, states)
-    self.assertEqual(self.helper.auto_status, "blindspotBlocked")
+    self.assertEqual(self.helper.auto_status, "blindspotWaiting")  # waits, then changes once clear
 
   def test_change_starts_after_the_blind_spot_stays_clear(self):
     self.drive(2., rightBlindspot=True)

@@ -1418,6 +1418,11 @@ def make_server(*, port=8082, host='127.0.0.1', monitor=None, owner=None, crashe
           state = vehicle_display.sample()
           if self.require_session():
             self.json(200, state)
+      elif path == '/api/vehicle/status':
+        # Tire pressures and wipers, saved while driving (starpilot/vehicle_status.py); shown only in this app.
+        if self.require_session():
+          from openpilot.starpilot.vehicle_status import read_status
+          self.json(200, read_status())
       elif path.startswith('/api/recordings/logs/'):
         if not self.require_session():
           return

@@ -1,4 +1,7 @@
-"""Lane ending ahead: the camera sees the car's own lane narrow to nothing (a lane drop or a merge).
+"""Lane ending ahead, and merging traffic: the camera sees a lane narrow to nothing.
+
+ending_side: the car's own lane ends (a lane drop), so the driver should merge.
+merging_side: the lane beside the car ends into the car's lane, so traffic there will merge in.
 
 Advisory only. It never steers or signals: the driver merges, and the turn signal then starts the usual
 lane change (blind spot, lane width and the other checks still apply).
@@ -36,21 +39,12 @@ def _bounds(lines, edges, x):
   return left_y, right_y
 
 
-def ending_side(model, v_ego: float) -> int:
-  """-1 when the left side closes in, 1 when the right side does, 0 when the lane continues or is unclear."""
-  try:
-    if v_ego < MIN_SPEED or len(model.laneLines) < 4 or len(model.laneLineProbs) < 4:
-      return 0
-    if min(float(model.laneLineProbs[1]), float(model.laneLineProbs[2])) < MIN_LINE_PROB:
-      return 0
-    left, right = _points(model.laneLines[1]), _points(model.laneLines[2])
-    if left is None or right is None:
-      return 0
-    edges = (_points(model.roadEdges[0]) if len(model.roadEdges) > 0 else None,
-             _points(model.roadEdges[1]) if len(model.roadEdges) > 1 else None)
-  except (AttributeError, IndexError, TypeError, ValueError):
-    return 0
+def _probs_ok(model, *indices) -> bool:
+  return all(float(model.laneLineProbs[i]) >= MIN_LINE_PROB for i in indices)
 
+
+def _closes(left, right, edges, v_ego: float) -> int:
+  """-1 when the lane's left boundary closes in, 1 when its right does, 0 when it continues."""
   lines = (left, right)
   near_left, near_right = _bounds(lines, edges, NEAR_M)
   if near_right - near_left < NEAR_MIN_WIDTH_M:
@@ -66,8 +60,57 @@ def ending_side(model, v_ego: float) -> int:
   return 0
 
 
+def _geometry(model):
+  if len(model.laneLines) < 4 or len(model.laneLineProbs) < 4:
+    return None
+  lines = [_points(line) for line in model.laneLines[:4]]
+  edges = (_points(model.roadEdges[0]) if len(model.roadEdges) > 0 else None,
+           _points(model.roadEdges[1]) if len(model.roadEdges) > 1 else None)
+  return lines, edges
+
+
+def ending_side(model, v_ego: float) -> int:
+  """The car's own lane: -1 when its left side closes in, 1 when its right does, 0 when it continues or is unclear."""
+  try:
+    if v_ego < MIN_SPEED or not _probs_ok(model, 1, 2):
+      return 0
+    geometry = _geometry(model)
+    if geometry is None or geometry[0][1] is None or geometry[0][2] is None:
+      return 0
+    lines, edges = geometry
+    return _closes(lines[1], lines[2], edges, v_ego)
+  except (AttributeError, IndexError, TypeError, ValueError):
+    return 0
+
+
+def merging_side(model, v_ego: float) -> int:
+  """A lane beside the car ends into it: 1 for the right lane, -1 for the left, 0 for neither.
+
+  Traffic in that lane has to merge into the car's lane. Not reported when the car's own lane is the one ending.
+  """
+  try:
+    if v_ego < MIN_SPEED or ending_side(model, v_ego) != 0:
+      return 0
+    geometry = _geometry(model)
+    if geometry is None:
+      return 0
+    lines, (left_edge, right_edge) = geometry
+    if lines[2] is not None and lines[3] is not None and _probs_ok(model, 2, 3) and \
+        _closes(lines[2], lines[3], (None, right_edge), v_ego) != 0:
+      return 1
+    if lines[0] is not None and lines[1] is not None and _probs_ok(model, 0, 1) and \
+        _closes(lines[0], lines[1], (left_edge, None), v_ego) != 0:
+      return -1
+  except (AttributeError, IndexError, TypeError, ValueError):
+    pass
+  return 0
+
+
 class LaneEndingWarning:
-  def __init__(self):
+  """Debounced, rate-limited prompt for a detector: ending_side (own lane) or merging_side (a lane joining it)."""
+
+  def __init__(self, detector=None):
+    self.detector = detector if detector is not None else ending_side
     self.sustain = 0.0
     self.side = 0
     self.cooldown = 0.0
@@ -80,7 +123,7 @@ class LaneEndingWarning:
       # The driver is already moving over.
       self.sustain, self.side = 0.0, 0
       return 0
-    side = ending_side(model, v_ego) if enabled else 0
+    side = self.detector(model, v_ego) if enabled else 0
     if side == 0 or side != self.side:
       self.sustain, self.side = 0.0, side
       return 0
