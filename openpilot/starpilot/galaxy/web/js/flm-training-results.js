@@ -222,6 +222,9 @@ const REASONS = {
   trial_measurement_inconclusive: "Your saved steering adjustments are kept for the next drive.",
   trial_inconclusive_drive_limit: "Three trial drives did not establish an improvement. The prior tune was restored.",
   next_drive_observed_tracking_worse: "Comparable driving showed a steering regression, so the prior tune was restored.",
+  driver_still_correcting_same_way: "You still corrected the steering the same way in curves, so Auto Learn is testing this change on another drive before keeping it.",
+  driver_corrections_reversed_after_change: "After this change you corrected the steering the other way in curves, so the prior tune was restored.",
+  waiting_for_trip_report_corrections: "Waiting for this drive's trip report to check your steering corrections before keeping the change.",
   analyzing_last_completed_drive: "Reading the completed drive.",
   verifying_recorded_drive: "The sections were read. Auto Learn is verifying the recording.",
   checking_recorded_steering_recommendations: "Checking the recorded-drive recommendations against the original controller and steering outputs.",
@@ -447,7 +450,8 @@ export function tunerStatus(report, live = false, choiceLive = false, error = ""
     }
     if (route.configurationState === 'ready_for_next_drive')
       return { key: 'next-drive', tone: 'ready', title: 'Tune saved for the next drive', description: learningReason(
-        ['trial_started_waiting_for_comparable_drive', 'trial_measurement_inconclusive'].includes(route.reason)
+        ['trial_started_waiting_for_comparable_drive', 'trial_measurement_inconclusive', 'driver_still_correcting_same_way',
+          'waiting_for_trip_report_corrections'].includes(route.reason)
           ? route.reason : 'bounded_trial_configured_for_next_drive') }
     return { key: 'analyzed', tone: route.suggestions.length ? 'warning' : 'ready', title: 'Completed drive analyzed', description: learningReason(route.reason) }
   }

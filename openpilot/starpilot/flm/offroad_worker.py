@@ -820,6 +820,10 @@ class OffroadWorker:
     self.on_progress = on_progress
     self.prior_provider = prior_provider
     self.stable_prior_provider = stable_prior_provider
+    # The driver's curve corrections from Galaxy's trip reports (see driver_corrections).
+    from openpilot.starpilot.flm.driver_corrections import read_drives
+
+    self.read_corrections = read_drives
     self.evidence_bank = None
     if assessor is RECORDED_ASSESSOR:
       from openpilot.starpilot.flm.offroad_history import EvidenceBank
@@ -1287,6 +1291,10 @@ class OffroadWorker:
       outcome = (retained_comparison if retained_comparison is not None else
                  assess_next_drive(trial, actual_drive, scope, trial_started=started, recorded_backlog=route != latest,
                                    previous_segments=segments))
+      if retained_comparison is None and trial.get('driver_correction'):
+        from openpilot.starpilot.flm.driver_corrections import judge
+
+        outcome = judge(outcome, trial['driver_correction'], self.read_corrections(), actual_drive.receipt.route_id)
       history_limited = not history_complete and outcome['outcome'] != 'rolled_back' and outcome.get('counts_as_new_drive', True)
       if history_limited:
         outcome = dict(outcome, outcome='pending', reason='trial_source_history_capacity_reached', counts_as_new_drive=False)
@@ -1353,6 +1361,12 @@ class OffroadWorker:
     else:
       # Freeze input-only ranking; training may select a candidate, validation may not.
       choices.sort(key=_candidate_order)
+      from openpilot.starpilot.flm.driver_corrections import order as correction_order, patterns as correction_patterns, targeted
+
+      correction_found = correction_patterns(self.read_corrections(), latest['routeId'])
+      if correction_found:
+        report['driver_corrections'] = correction_found
+        choices = correction_order(choices, current, correction_found)
       recommendations_ready()
       training_seen = set()
       training_spans = set()
@@ -1441,6 +1455,7 @@ class OffroadWorker:
                 'before': {role: cohort[role] for role in ('training', 'heldout')},
                 'all_original_window_checks': checked,
                 'confirmed_improvement': False,
+                **({'driver_correction': answered} if (answered := targeted(correction_found, current, proposal['values'])) else {}),
                 'proposal_policy': proposal.get('policy', 'observed_tracking_v1'),
                 'stable_profile_proof': cohort.get('stable_profile_proof'),
                 'native_training_feasibility': report.get('native_training_feasibility'),
