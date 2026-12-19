@@ -28,16 +28,18 @@ export function vehicleSummary(feed, now = Date.now() / 1000) {
   const data = feed.status === "ready" ? feed.data : null
   if (!data || !data.available) return null
   const tires = data.tires && Array.isArray(data.tires.wheels) ? data.tires : null
-  const wheels = tires ? tires.wheels.filter(item => item && WHEEL_LABELS[item.wheel] && Number.isFinite(item.pressure)) : []
-  const pressures = wheels.map(item => item.pressure)
-  const spread = pressures.length ? Math.max(...pressures) - Math.min(...pressures) : 0
+  const wheels = tires ? tires.wheels.filter(item => item && WHEEL_LABELS[item.wheel]) : []
+  // A real reading in psi; 255 is the car's "no reading yet", never a pressure.
+  const reading = item => Number.isFinite(item.pressure) && item.pressure >= 10 && item.pressure <= 80 ? item.pressure : null
+  const pressures = wheels.map(reading).filter(value => value !== null)
+  const spread = pressures.length >= 2 ? Math.max(...pressures) - Math.min(...pressures) : 0
   return {
     live: data.live,
     updated: data.live ? "Live" : `Last reading ${ago(now - data.updatedAt)}`,
     rain: data.live ? (data.wipersRunning ? "Wipers on: extra following gap and slower curves" : "Wipers off") : null,
-    tires: wheels.length === 4 ? wheels.map(item => ({ label: WHEEL_LABELS[item.wheel], value: `${item.pressure} ${tires.unit || "psi"}`,
-      low: Boolean(item.low) })) : null,
-    warning: tires ? (tires.warning ? "The car reports low tire pressure" : spread >= 4 ? `Tires differ by ${spread} ${tires.unit || "psi"}` : null) : null,
+    tires: wheels.length === 4 && pressures.length ? wheels.map(item => ({ label: WHEEL_LABELS[item.wheel],
+      value: reading(item) === null ? "—" : `${reading(item)} psi`, low: Boolean(item.low) })) : null,
+    warning: tires ? (tires.warning ? "The car reports low tire pressure" : spread >= 4 ? `Tires differ by ${spread} psi` : null) : null,
     wheelCheck: wheelCheck(data.wheelCheck),
   }
 }
