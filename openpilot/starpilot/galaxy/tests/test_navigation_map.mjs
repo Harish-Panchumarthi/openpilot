@@ -216,3 +216,41 @@ console.log('Live map theme changes: correct requests, cache disposal, late-resp
   globalThis.requestAnimationFrame = originalRaf; globalThis.cancelAnimationFrame = originalCancelRaf
 }
 console.log('Map provider switching: Google tile URL, cache invalidation, fallback, and 256px placeholder cropping passed')
+
+{
+  // The comma refuses a tile (no internet during a drive, or Bluetooth): the phone fetches it from Mapbox itself.
+  // Google tiles stay on the comma, and a tile neither side has is still a failure.
+  const savedFetch = globalThis.fetch, savedBitmap = globalThis.createImageBitmap
+  globalThis.requestAnimationFrame = fn => { frames.set(++frameId, fn); return frameId }
+  globalThis.cancelAnimationFrame = id => frames.delete(id)
+  const urls = []
+  let mapbox = 200
+  globalThis.fetch = async url => {
+    urls.push(url)
+    if (url.startsWith('./api/navigation/map/tiles/')) return { ok: false, status: 501 }
+    if (url === './api/navigation/relay') return { ok: true, status: 200, json: async () => ({ version: 1, token: 'pk.phone', pending: null }) }
+    return { ok: mapbox === 200, status: mapbox, headers: { get: () => 'image/png' }, blob: async () => ({}) }
+  }
+  globalThis.createImageBitmap = async () => ({ width: 512, close() {} })
+  const relayed = new RasterMap(canvas)
+  relayed.draw = () => {}
+  relayed.provider = 'mapbox'
+  await relayed.load('3/2/1')
+  assert.ok(relayed.tiles.has('3/2/1'))
+  assert.equal(relayed.failed.size, 0)
+  assert.ok(urls.some(url => url.startsWith('https://api.mapbox.com/styles/v1/mapbox/') && url.includes('/tiles/512/3/2/1.png?access_token=pk.phone')))
+
+  mapbox = 500
+  await relayed.load('3/2/2')
+  assert.ok(!relayed.tiles.has('3/2/2'))
+  assert.ok(relayed.failed.has('3/2/2'))
+
+  urls.length = 0
+  relayed.provider = 'google'
+  await relayed.load('3/3/3')
+  assert.ok(!urls.some(url => url.startsWith('https://')))
+  relayed.close()
+  globalThis.fetch = savedFetch; globalThis.createImageBitmap = savedBitmap
+  globalThis.requestAnimationFrame = originalRaf; globalThis.cancelAnimationFrame = originalCancelRaf
+}
+console.log('Map tiles fall back to the phone when the comma cannot serve them passed')

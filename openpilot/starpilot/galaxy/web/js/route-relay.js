@@ -67,3 +67,34 @@ export async function phoneSearch(query, fetcher = fetch.bind(globalThis), exter
   }).filter((place) => place.name && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90 &&
     Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180)
 }
+
+// Map tiles on the phone when the comma cannot serve them: it has no internet during a drive, and the Bluetooth
+// bridge refuses tile requests. Same Mapbox styles and tile size as navigation/owner.py map_tile.
+const TILE_STYLES = { light: "mapbox/light-v11", dark: "mapbox/dark-v11" }
+const TILE_KEY = /^([0-9]{1,2})\/([0-9]{1,6})\/([0-9]{1,6})$/
+const TOKEN_TTL_MS = 60000  // one relay read per minute, not one Bluetooth round-trip per tile
+let tileToken = null
+
+export function forgetPhoneTileToken() { tileToken = null }
+
+export async function phoneTile(key, theme, { signal, now = Date.now(), fetcher = (...args) => globalThis.fetch(...args),
+  external = (...args) => globalThis.fetch(...args) } = {}) {
+  const match = TILE_KEY.exec(key), style = TILE_STYLES[theme]
+  if (!match || !style) return null
+  const [z, x, y] = match.slice(1).map(Number)
+  if (z > 18 || x >= 2 ** z || y >= 2 ** z) return null
+  try {
+    if (!tileToken || now - tileToken.at > TOKEN_TTL_MS) {
+      const relay = await readRelay(fetcher)
+      tileToken = relay.token ? { token: relay.token, at: now } : null
+    }
+    if (!tileToken || signal?.aborted) return null
+    const params = new URLSearchParams({ access_token: tileToken.token })
+    const response = await external(`${MAPBOX}styles/v1/${style}/tiles/512/${z}/${x}/${y}.png?${params}`, { signal })
+    if (response.status === 401 || response.status === 403) tileToken = null  // the key was replaced or revoked
+    if (!response.ok || !String(response.headers?.get?.("content-type") || "").startsWith("image/")) return null
+    return await response.blob()
+  } catch {
+    return null
+  }
+}

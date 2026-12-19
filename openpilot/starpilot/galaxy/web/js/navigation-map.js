@@ -1,5 +1,6 @@
 import { GxNotice } from "./notice.js"
 import { markRaw } from "../vendor/vue/vue.esm-browser.js"
+import { phoneTile } from "./route-relay.js"
 
 const SIZE = 512
 const locationDeadlines = new WeakMap()
@@ -356,11 +357,19 @@ export class RasterMap {
     }, 8000)
     const providerQuery = this.provider === 'google' ? '&provider=google' : ''
     try {
-      const response = await fetch(`./api/navigation/map/tiles/${key}.png?theme=${this.theme}${providerQuery}`, {
-        credentials: 'same-origin', signal: controller.signal
-      });
-      if (!response.ok) throw new Error('Map tiles unavailable')
-      const image = await createImageBitmap(await response.blob());
+      let blob = null
+      try {
+        const response = await fetch(`./api/navigation/map/tiles/${key}.png?theme=${this.theme}${providerQuery}`, {
+          credentials: 'same-origin', signal: controller.signal
+        });
+        if (response.ok) blob = await response.blob()
+      } catch (error) {
+        if (controller.signal.aborted) throw error
+      }
+      // The comma has no internet during a drive and Bluetooth refuses tiles: fetch the tile on the phone instead.
+      if (!blob && this.provider !== 'google') blob = await phoneTile(key, this.theme, { signal: controller.signal })
+      if (!blob) throw new Error('Map tiles unavailable')
+      const image = await createImageBitmap(blob);
       if (this.closed || controller.signal.aborted) {
         image.close();
         return
