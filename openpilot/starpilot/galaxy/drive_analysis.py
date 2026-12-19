@@ -27,7 +27,7 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 12
+ANALYSIS_VERSION = 13
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
@@ -52,6 +52,7 @@ SMOOTH_MIN_MOVING_S = 300.0  # no score for drives under 5 minutes of moving
 # Steering effort: the driver turning the wheel against openpilot in a curve.
 EFFORT_MIN_ANGLE = 10.0  # degrees
 EFFORT_SUSTAIN_S = 0.5
+MAX_CORRECTIONS = 20
 
 
 class TripReport:
@@ -76,6 +77,9 @@ class TripReport:
     self.effort_since = None
     self.effort_counted = False
     self.steer_efforts = 0
+    self.effort_torque = 0.0
+    self.steer_directions = {'tighter': 0, 'wider': 0}
+    self.corrections: list[dict] = []  # first MAX_CORRECTIONS curve corrections: direction, speed (m/s), wheel angle (deg)
 
   def drove(self, delta: float, speed: float) -> None:
     if speed > 1.0:
@@ -105,17 +109,30 @@ class TripReport:
         self.imu_active[key] = False
     return started
 
-  def steering(self, stamp: int, pressed: bool, angle: float, blinker: bool) -> bool:
-    """True when a steering-effort event starts (driver turning against openpilot in a curve)."""
+  def steering(self, stamp: int, pressed: bool, angle: float, blinker: bool, torque: float = 0.0) -> str | None:
+    """The moment kind when a steering-effort event starts (driver correcting openpilot in a curve), else None.
+
+    The driver's torque against the wheel angle says which way openpilot was off: turning further into the curve
+    ('steerTighter') means openpilot steered too little; turning out of it ('steerWider') means too much.
+    """
     if not (self.lat_active and pressed and not blinker and math.isfinite(angle) and abs(angle) >= EFFORT_MIN_ANGLE):
-      self.effort_since, self.effort_counted = None, False
-      return False
+      self.effort_since, self.effort_counted, self.effort_torque = None, False, 0.0
+      return None
     self.effort_since = stamp if self.effort_since is None else self.effort_since
+    if math.isfinite(torque):
+      self.effort_torque += torque
     if self.effort_counted or (stamp - self.effort_since) / 1e9 < EFFORT_SUSTAIN_S:
-      return False
+      return None
     self.effort_counted = True
     self.steer_efforts += 1
-    return True
+    if self.effort_torque == 0.0:
+      return 'steerEffort'
+    direction = 'tighter' if (self.effort_torque > 0) == (angle > 0) else 'wider'
+    self.steer_directions[direction] += 1
+    if len(self.corrections) < MAX_CORRECTIONS:
+      self.corrections.append({'direction': direction, 'speed': round(min(max(self.speed, 0.0), MAX_SPEED_MPS), 1),
+                               'angle': round(max(-720.0, min(720.0, angle)), 1)})
+    return 'steerTighter' if direction == 'tighter' else 'steerWider'
 
   def smoothness(self) -> int | None:
     if self.imu_samples < 100 or self.moving_s < SMOOTH_MIN_MOVING_S:
@@ -156,7 +173,8 @@ class TripReport:
     return {**self.counts, 'rainSeconds': round(self.rain_s, 1),
             'averageGapSeconds': round(self.gap_sum / self.gap_samples, 2) if self.gap_samples >= 20 else None,
             **(self.imu_counts if self.imu_samples else dict.fromkeys(SMOOTH_POINTS)), 'smoothnessScore': self.smoothness(),
-            'steerEfforts': self.steer_efforts}
+            'steerEfforts': self.steer_efforts, 'steerTighter': self.steer_directions['tighter'],
+            'steerWider': self.steer_directions['wider'], 'steerCorrections': list(self.corrections)}
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'
 LOGS = {'qlog.zst': 'zst', 'qlog.bz2': 'bz2', 'rlog.zst': 'zst', 'rlog.bz2': 'bz2'}
@@ -599,9 +617,11 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
               distance += (previous_car[1] + speed) * .5 * delta
               car_pairs += 1
               trip.drove(delta, speed)
-          if trip.steering(stamp, pedals[1], float(event.carState.steeringAngleDeg),
-                           bool(event.carState.leftBlinker or event.carState.rightBlinker)):
-            moment(stamp, 'steerEffort', name, index)
+          correction = trip.steering(stamp, pedals[1], float(event.carState.steeringAngleDeg),
+                                     bool(event.carState.leftBlinker or event.carState.rightBlinker),
+                                     float(event.carState.steeringTorque))
+          if correction:
+            moment(stamp, correction, name, index)
           first_car = stamp if first_car is None else first_car
           last_car = stamp
           previous_car = stamp, speed

@@ -207,8 +207,45 @@ class SteeringEffortTests(unittest.TestCase):
     trip = TripReport()
     trip.lat_active = True
     started = [trip.steering(SECOND + i * 100_000_000, True, 25.0, False) for i in range(20)]
-    self.assertEqual(sum(started), 1)
+    self.assertEqual([kind for kind in started if kind], ['steerEffort'])  # no torque reading: direction unknown
     self.assertEqual(trip.steer_efforts, 1)
+    self.assertEqual(trip.result()['steerCorrections'], [])
+
+  def test_torque_into_the_curve_means_openpilot_steered_too_little(self):
+    trip = TripReport()
+    trip.lat_active = True
+    trip.speed = 20.0
+    left = [trip.steering(SECOND + i * 100_000_000, True, 25.0, False, 1.5) for i in range(20)]
+    trip.steering(20 * SECOND, False, 0.0, False)  # hands off between the two curves
+    right = [trip.steering(30 * SECOND + i * 100_000_000, True, -25.0, False, -1.5) for i in range(20)]
+    self.assertEqual([kind for kind in left + right if kind], ['steerTighter', 'steerTighter'])
+    result = trip.result()
+    self.assertEqual((result['steerTighter'], result['steerWider']), (2, 0))
+    self.assertEqual(result['steerCorrections'][0], {'direction': 'tighter', 'speed': 20.0, 'angle': 25.0})
+    self.assertTrue(_valid_trip(result))
+
+  def test_torque_out_of_the_curve_means_openpilot_steered_too_much(self):
+    trip = TripReport()
+    trip.lat_active = True
+    trip.speed = 12.0
+    started = [trip.steering(SECOND + i * 100_000_000, True, 30.0, False, -1.0) for i in range(20)]
+    self.assertEqual([kind for kind in started if kind], ['steerWider'])
+    result = trip.result()
+    self.assertEqual((result['steerTighter'], result['steerWider']), (0, 1))
+    self.assertTrue(_valid_trip(result))
+
+  def test_correction_list_is_bounded_and_checked(self):
+    trip = TripReport()
+    trip.lat_active = True
+    for event in range(30):
+      for i in range(10):
+        trip.steering(event * 10 * SECOND + i * 100_000_000, True, 20.0, False, 1.0)
+      trip.steering(event * 10 * SECOND + 2 * SECOND, False, 0.0, False)
+    result = trip.result()
+    self.assertEqual((result['steerTighter'], len(result['steerCorrections'])), (30, 20))
+    self.assertTrue(_valid_trip(result))
+    self.assertFalse(_valid_trip({**result, 'steerWider': result['steerEfforts']}))  # more directions than corrections
+    self.assertFalse(_valid_trip({**result, 'steerCorrections': [{'direction': 'left', 'speed': 1.0, 'angle': 1.0}]}))
 
   def test_ignores_straight_roads_signals_and_openpilot_off(self):
     trip = TripReport()

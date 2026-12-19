@@ -46,7 +46,7 @@ def _finite(value, minimum=0.0):
 
 
 MOMENT_KINDS = frozenset(('takeoverBrake', 'takeoverSteer', 'disengaged', 'collisionWarning', 'noLane', 'lateStop',
-                          'blindspotBlocked', 'laneEnds', 'hardBrake', 'steerEffort'))
+                          'blindspotBlocked', 'laneEnds', 'hardBrake', 'steerEffort', 'steerTighter', 'steerWider'))
 
 
 def _valid_moments(value: object) -> bool:
@@ -65,12 +65,27 @@ TRIP_COUNTS = ('laneChanges', 'autoLaneChanges', 'blindspotHolds', 'noLaneHolds'
 # Added in analysis version 12; drives analyzed earlier keep their trip report without them.
 TRIP_SMOOTHNESS = ('hardBrakes', 'hardAccels', 'sharpCorners')
 TRIP_LATER = (*TRIP_SMOOTHNESS, 'smoothnessScore', 'steerEfforts')
+# Added in analysis version 13: which way the driver corrected openpilot in curves.
+TRIP_CORRECTIONS = ('steerTighter', 'steerWider', 'steerCorrections')
+
+
+def _valid_corrections(value: dict) -> bool:
+  if any(type(value[key]) is not int or not 0 <= value[key] <= 100_000 for key in ('steerTighter', 'steerWider')):
+    return False
+  if value['steerTighter'] + value['steerWider'] > value['steerEfforts']:
+    return False
+  rows = value['steerCorrections']
+  if type(rows) is not list or len(rows) > 20 or len(rows) > value['steerTighter'] + value['steerWider']:
+    return False
+  return all(isinstance(row, dict) and set(row) == {'direction', 'speed', 'angle'} and row['direction'] in ('tighter', 'wider')
+             and _finite(row['speed']) is not None and row['speed'] <= 70 and type(row['angle']) in (int, float)
+             and math.isfinite(row['angle']) and abs(row['angle']) <= 720 for row in rows)
 
 
 def _valid_trip(value: object) -> bool:
   """The per-drive trip report from drive_analysis.TripReport; optional on a record."""
   base = {*TRIP_COUNTS, 'rainSeconds', 'averageGapSeconds'}
-  if not isinstance(value, dict) or set(value) not in (base, base | set(TRIP_LATER)):
+  if not isinstance(value, dict) or set(value) not in (base, base | set(TRIP_LATER), base | set(TRIP_LATER) | set(TRIP_CORRECTIONS)):
     return False
   if 'steerEfforts' in value:
     if type(value['steerEfforts']) is not int or not 0 <= value['steerEfforts'] <= 100_000:
@@ -80,6 +95,8 @@ def _valid_trip(value: object) -> bool:
     score = value['smoothnessScore']
     if score is not None and (type(score) is not int or not 0 <= score <= 100):
       return False
+  if 'steerCorrections' in value and not _valid_corrections(value):
+    return False
   if any(type(value[key]) is not int or not 0 <= value[key] <= 100_000 for key in TRIP_COUNTS):
     return False
   if value['autoLaneChanges'] > value['laneChanges']:

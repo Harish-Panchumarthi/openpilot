@@ -66,7 +66,8 @@ const modelLabel = (value) => shown(value).replaceAll("Chestnut big", "Big")
 const MOMENT_LABELS = { takeoverBrake: "You braked", takeoverSteer: "You steered", disengaged: "Disengaged",
   collisionWarning: "Collision warning", noLane: "No lane detected", lateStop: "Late stop ahead",
   blindspotBlocked: "Lane change held (blind spot)", laneEnds: "Lane ends ahead", hardBrake: "Hard braking",
-  steerEffort: "Steering effort in a curve" }
+  steerEffort: "Steering effort in a curve", steerTighter: "You steered tighter in a curve",
+  steerWider: "You steered wider in a curve" }
 
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds))
@@ -89,7 +90,7 @@ export function driveMoments(moments) {
     })
 }
 
-export function tripReport(trip) {
+export function tripReport(trip, isMetric = false) {
   if (!trip || typeof trip !== "object" || !Number.isInteger(trip.laneChanges)) return null
   const lines = []
   lines.push(`${counted(trip.laneChanges, "lane change")}${trip.autoLaneChanges ? ` (${trip.autoLaneChanges} automatic)` : ""}`)
@@ -106,7 +107,16 @@ export function tripReport(trip) {
       .filter(([value]) => value > 0).map(([value, label]) => counted(value, label))
     lines.push(`Smoothness ${trip.smoothnessScore}/100${rough.length ? ` (${rough.join(", ")})` : ""}`)
   }
-  if (trip.steerEfforts > 0) lines.push(`${counted(trip.steerEfforts, "steering correction")} in curves`)
+  if (trip.steerEfforts > 0) {
+    const ways = [[trip.steerTighter, "tighter"], [trip.steerWider, "wider"]].filter(([value]) => value > 0)
+      .map(([value, label]) => `${value} ${label}`)
+    lines.push(`${counted(trip.steerEfforts, "steering correction")} in curves${ways.length ? ` (${ways.join(", ")})` : ""}`)
+    const rows = Array.isArray(trip.steerCorrections) ? trip.steerCorrections : []
+    for (const way of ["tighter", "wider"]) {
+      const speeds = rows.filter(row => row.direction === way).map(row => row.speed * (isMetric ? 3.6 : 2.236936)).sort((a, b) => a - b)
+      if (speeds.length >= 2) lines.push(`Steered ${way} mostly around ${Math.round(speeds[Math.floor(speeds.length / 2)])} ${isMetric ? "km/h" : "mph"}`)
+    }
+  }
   return lines
 }
 
@@ -138,7 +148,7 @@ export function driveSummary(feed) {
       average: measure(last.distanceMeters === null || !(last.durationSeconds > 0) ? null : last.distanceMeters / last.durationSeconds * (isMetric ? 3.6 : 2.236936), isMetric ? " km/h" : " mph"),
       model: modelLabel(last.model), distracted: last.distractedMoments === null ? "Unavailable" : String(last.distractedMoments),
       unresponsive: last.unresponsiveMoments === null ? "Unavailable" : String(last.unresponsiveMoments),
-      moments: driveMoments(last.moments), trip: tripReport(last.trip) },
+      moments: driveMoments(last.moments), trip: tripReport(last.trip, isMetric) },
     totals: { distance: distance(data.totals.distanceMeters, isMetric), duration: hours(data.totals.durationSeconds),
       engaged: duration(data.totals.engagedSeconds), drives: data.totals.drives,
       aol: duration(data.totals.aolSeconds), aolDrives: data.totals.aolDrives ?? 0 },
