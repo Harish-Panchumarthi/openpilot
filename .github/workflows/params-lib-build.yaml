@@ -1,0 +1,53 @@
+name: params library build
+# Temporary: rebuilds openpilot/common/libparams_c.so for the comma (AGNOS, arm64) from this branch's
+# params_keys.h, checks it, and commits it back to this branch. Runs only on the ci/params-build branch.
+on:
+  push:
+    branches: [ci/params-build]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    env:
+      SCONS_CACHE: /tmp/scons_cache
+    steps:
+    - uses: actions/checkout@v4
+    - name: Skip the bot's own result commit
+      id: guard
+      run: |
+        if git log -1 --format=%s | grep -q '^params library built on'; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+    - run: ./tools/op.sh setup
+      if: steps.guard.outputs.skip != '1'
+    - name: Toolchain
+      if: steps.guard.outputs.skip != '1'
+      run: |
+        uname -m; cat /etc/os-release | head -3; clang++ --version | head -1; ldd --version | head -1
+    - name: Build with the comma hardware profile
+      if: steps.guard.outputs.skip != '1'
+      run: |
+        sudo touch /AGNOS   # SConstruct selects the comma_arm64 profile (/data/params, -D__COMMA_HARDWARE__)
+        rm -f openpilot/common/libparams_c.so openpilot/common/libcommon.a openpilot/common/*.o
+        scons -j4 openpilot/common/libparams_c.so openpilot/common/libcommon.a
+        sudo rm -f /AGNOS
+    - name: Check the library
+      if: steps.guard.outputs.skip != '1'
+      run: |
+        file openpilot/common/libparams_c.so
+        readelf -d openpilot/common/libparams_c.so | grep NEEDED
+        readelf -p .comment openpilot/common/libparams_c.so
+        for key in BrakeToStopAlerts EnhancedStopSmoothFinish ManualStopAlerts ParkingSensorAlerts PassingAssist RearSeatBeltAlerts SharpCurveAlerts StockStopSignAlerts TrafficStoppedAlerts UnverifiedDashboardSpeedLimit VoiceAlerts; do
+          grep -qa "$key" openpilot/common/libparams_c.so || { echo "missing $key"; exit 1; }
+        done
+        strings openpilot/common/libparams_c.so | grep -x '/data/params'
+        python3 tools/laptop_device_build/validate_params_registry.py .
+        PARAMS_ROOT=/tmp/params python3 -m pytest -q openpilot/common/tests/test_params.py openpilot/common/tests/test_params_paths.py openpilot/common/tests/test_params_registry_usage.py
+    - name: Commit the built library to this branch
+      if: steps.guard.outputs.skip != '1'
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -f openpilot/common/libparams_c.so openpilot/common/libcommon.a
+        git commit -m "params library built on $(uname -m) $(lsb_release -ds) with $(clang++ --version | head -1)"
+        git push origin HEAD:ci/params-build
