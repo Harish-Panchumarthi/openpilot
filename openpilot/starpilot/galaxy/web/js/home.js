@@ -90,6 +90,56 @@ export function driveMoments(moments) {
     })
 }
 
+// Corrections split by the curve's side (wheel angle: positive = left), since left and right turns tune separately.
+export function curveSides(corrections, isMetric = false) {
+  const rows = (Array.isArray(corrections) ? corrections : []).filter(row => row && (row.direction === "tighter" ||
+    row.direction === "wider") && Number.isFinite(row.angle) && row.angle !== 0 && Number.isFinite(row.speed))
+  const lines = []
+  for (const [side, label] of [[1, "Left"], [-1, "Right"]]) {
+    const mine = rows.filter(row => Math.sign(row.angle) === side)
+    if (!mine.length) continue
+    const tighter = mine.filter(row => row.direction === "tighter").length
+    const wider = mine.length - tighter
+    const ways = [[tighter, "tighter"], [wider, "wider"]].filter(([value]) => value > 0).map(([value, way]) => `${value} ${way}`)
+    const speeds = mine.map(row => row.speed * (isMetric ? 3.6 : 2.236936)).sort((a, b) => a - b)
+    const around = speeds.length >= 2 ? ` around ${Math.round(speeds[Math.floor(speeds.length / 2)])} ${isMetric ? "km/h" : "mph"}` : ""
+    let hint = ""
+    if (mine.length >= 2 && tighter >= 0.75 * mine.length) hint = ": openpilot turned too little"
+    else if (mine.length >= 2 && wider >= 0.75 * mine.length) hint = ": openpilot turned too much"
+    lines.push(`${label} curves: ${ways.join(", ")}${around}${hint}`)
+  }
+  return lines
+}
+
+// Lane centering while openpilot steered through slow curves (under about 35 mph).
+export function curveCentering(value, isMetric = false) {
+  if (!value || !Number.isFinite(value.seconds) || !Number.isFinite(value.averageOffset) || !Number.isFinite(value.wideShare)) return null
+  const off = isMetric ? `${value.averageOffset.toFixed(2)} m` : `${Math.round(value.averageOffset * 39.37)} in`
+  const wide = Math.round(value.wideShare * 100)
+  const verdict = value.averageOffset >= 0.4 || value.wideShare >= 0.3 ? "drifting" : "well centered"
+  return `Slow curves: ${verdict}, ${off} from lane center on average${wide ? `, ran wide ${wide}% of the time` : ""}`
+}
+
+// The week's trip reports added up (drive_stats.week_trip), for the This Week card.
+export function weekReport(week, isMetric = false) {
+  if (!week || typeof week !== "object" || !Number.isInteger(week.drives) || week.drives < 1) return []
+  const lines = []
+  if (week.laneChanges > 0) lines.push(`${counted(week.laneChanges, "lane change")}${week.autoLaneChanges ? ` (${week.autoLaneChanges} automatic)` : ""}`)
+  const rough = [[week.hardBrakes, "hard brake"], [week.hardAccels, "quick start"]].filter(([value]) => value > 0)
+    .map(([value, label]) => counted(value, label))
+  if (Number.isInteger(week.smoothnessScore)) lines.push(`Average smoothness ${week.smoothnessScore}/100${rough.length ? ` (${rough.join(", ")})` : ""}`)
+  else if (rough.length) lines.push(rough.join(", "))
+  const events = [[week.takeovers, "takeover"], [week.collisionWarnings, "collision warning"]].filter(([value]) => value > 0)
+    .map(([value, label]) => counted(value, label))
+  if (events.length) lines.push(events.join(" · "))
+  if (week.rainSeconds >= 60) lines.push(`${Math.round(week.rainSeconds / 60)} min in rain`)
+  if (week.steerEfforts > 0) lines.push(`${counted(week.steerEfforts, "steering correction")} in curves`)
+  lines.push(...curveSides(week.steerCorrections, isMetric))
+  const center = curveCentering(week.curveCentering, isMetric)
+  if (center) lines.push(center)
+  return lines
+}
+
 export function tripReport(trip, isMetric = false) {
   if (!trip || typeof trip !== "object" || !Number.isInteger(trip.laneChanges)) return null
   const lines = []
@@ -111,12 +161,10 @@ export function tripReport(trip, isMetric = false) {
     const ways = [[trip.steerTighter, "tighter"], [trip.steerWider, "wider"]].filter(([value]) => value > 0)
       .map(([value, label]) => `${value} ${label}`)
     lines.push(`${counted(trip.steerEfforts, "steering correction")} in curves${ways.length ? ` (${ways.join(", ")})` : ""}`)
-    const rows = Array.isArray(trip.steerCorrections) ? trip.steerCorrections : []
-    for (const way of ["tighter", "wider"]) {
-      const speeds = rows.filter(row => row.direction === way).map(row => row.speed * (isMetric ? 3.6 : 2.236936)).sort((a, b) => a - b)
-      if (speeds.length >= 2) lines.push(`Steered ${way} mostly around ${Math.round(speeds[Math.floor(speeds.length / 2)])} ${isMetric ? "km/h" : "mph"}`)
-    }
+    lines.push(...curveSides(trip.steerCorrections, isMetric))
   }
+  const center = curveCentering(trip.curveCentering, isMetric)
+  if (center) lines.push(center)
   return lines
 }
 
@@ -154,7 +202,7 @@ export function driveSummary(feed) {
       aol: duration(data.totals.aolSeconds), aolDrives: data.totals.aolDrives ?? 0 },
     week: { timezone: data.week.timezone || "UTC", distance: distance(data.week.distanceMeters, isMetric), duration: hours(data.week.durationSeconds),
       engaged: percent(data.week.engagedPercent), progress: data.week.engagedPercent ?? 0, drives: data.week.drives,
-      aol: percent(data.week.aolPercent), aolDrives: data.week.aolDrives ?? 0,
+      aol: percent(data.week.aolPercent), aolDrives: data.week.aolDrives ?? 0, report: weekReport(data.week.trip, isMetric),
       days: data.week.days.map((day) => ({ date: day.date, label: dayLabel(day.date),
         distance: distance(day.distanceMeters, isMetric), height: day.distanceMeters === null ? 0 : day.distanceMeters / maximum * 100 })) },
     recent: data.recentDrives.slice(0, 5).map((drive) => ({ ...analysisStatus(drive), routeId: drive.routeId, date: driveDate(drive.startTime, drive.endTime),
@@ -324,6 +372,8 @@ export const Home = {
                 <strong>{{ driving.week.engaged }}</strong><span>engaged</span></div>
                 <div><strong>{{ driving.week.distance }}</strong><span>across {{ counted(driving.week.drives, "drive") }}</span></div></div>
               <p class="gx-home__subtle">{{ driving.week.aol }} AOL steering only · {{ driving.week.aolDrives }}/{{ driving.week.drives }} drives measured</p>
+              <template v-if="driving.week.report.length"><h3>Week in review</h3>
+                <ul class="gx-home__week-report"><li v-for="line in driving.week.report" :key="line">{{ line }}</li></ul></template>
               <h3>Distance per day · {{ driving.week.timezone }}</h3>
               <div class="gx-home__bars"><div v-for="day in driving.week.days" :key="day.date" :aria-label="day.date + ': ' + day.distance" :title="day.date + ': ' + day.distance">
                 <div class="gx-home__bar-track"><span :style="{ height: day.height + '%' }"></span></div><small>{{ day.label }}</small><small>{{ day.distance }}</small></div></div>

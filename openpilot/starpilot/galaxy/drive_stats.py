@@ -67,6 +67,16 @@ TRIP_SMOOTHNESS = ('hardBrakes', 'hardAccels', 'sharpCorners')
 TRIP_LATER = (*TRIP_SMOOTHNESS, 'smoothnessScore', 'steerEfforts')
 # Added in analysis version 13: which way the driver corrected openpilot in curves.
 TRIP_CORRECTIONS = ('steerTighter', 'steerWider', 'steerCorrections')
+# Added in analysis version 15: lane centering while openpilot steers through slow curves.
+TRIP_CENTERING = 'curveCentering'
+
+
+def _valid_centering(value) -> bool:
+  if value is None:
+    return True
+  return (isinstance(value, dict) and set(value) == {'seconds', 'averageOffset', 'wideShare'} and
+          all(_finite(value[key]) is not None for key in value) and 0 < value['seconds'] <= 86_400 and
+          0 <= value['averageOffset'] <= 5 and 0 <= value['wideShare'] <= 1)
 
 
 def _valid_corrections(value: dict) -> bool:
@@ -82,10 +92,43 @@ def _valid_corrections(value: dict) -> bool:
              and math.isfinite(row['angle']) and abs(row['angle']) <= 720 for row in rows)
 
 
+WEEK_CORRECTIONS_MAX = 140
+
+
+def week_trip(records: list) -> dict | None:
+  """The week's trip reports added up, for the app's weekly summary; None when no drive this week has one."""
+  trips = [r['trip'] for r in records if isinstance(r.get('trip'), dict)]
+  if not trips:
+    return None
+  def total(key):
+    return sum(t[key] for t in trips if type(t.get(key)) is int)
+  scores = [t['smoothnessScore'] for t in trips if type(t.get('smoothnessScore')) is int]
+  centered = [t['curveCentering'] for t in trips if isinstance(t.get('curveCentering'), dict)]
+  seconds = sum(c['seconds'] for c in centered)
+  corrections = [row for t in trips for row in (t.get('steerCorrections') or [])][:WEEK_CORRECTIONS_MAX]
+  moments = [m.get('kind') for r in records if isinstance(r.get('trip'), dict) for m in (r.get('moments') or []) if isinstance(m, dict)]
+  return {
+    'drives': len(trips),
+    'laneChanges': total('laneChanges'), 'autoLaneChanges': total('autoLaneChanges'),
+    'hardBrakes': total('hardBrakes'), 'hardAccels': total('hardAccels'),
+    'smoothnessScore': round(sum(scores) / len(scores)) if scores else None,
+    'rainSeconds': round(sum(t['rainSeconds'] for t in trips if type(t.get('rainSeconds')) in (int, float)), 1),
+    'steerEfforts': total('steerEfforts'), 'steerCorrections': corrections,
+    'curveCentering': {'seconds': round(seconds, 1),
+                       'averageOffset': round(sum(c['averageOffset'] * c['seconds'] for c in centered) / seconds, 2),
+                       'wideShare': round(sum(c['wideShare'] * c['seconds'] for c in centered) / seconds, 2)} if seconds else None,
+    'takeovers': sum(kind in ('takeoverBrake', 'takeoverSteer') for kind in moments),
+    'collisionWarnings': sum(kind == 'collisionWarning' for kind in moments),
+  }
+
+
 def _valid_trip(value: object) -> bool:
   """The per-drive trip report from drive_analysis.TripReport; optional on a record."""
   base = {*TRIP_COUNTS, 'rainSeconds', 'averageGapSeconds'}
-  if not isinstance(value, dict) or set(value) not in (base, base | set(TRIP_LATER), base | set(TRIP_LATER) | set(TRIP_CORRECTIONS)):
+  corrected = base | set(TRIP_LATER) | set(TRIP_CORRECTIONS)
+  if not isinstance(value, dict) or set(value) not in (base, base | set(TRIP_LATER), corrected, corrected | {TRIP_CENTERING}):
+    return False
+  if not _valid_centering(value.get(TRIP_CENTERING)):
     return False
   if 'steerEfforts' in value:
     if type(value['steerEfforts']) is not int or not 0 <= value['steerEfforts'] <= 100_000:
@@ -728,6 +771,7 @@ class DriveStatsOwner:
                    'engagedPercent': round(100 * week_totals['engagedSeconds'] / week_totals['durationSeconds'], 1)
                    if week_totals['durationSeconds'] else None, 'drives': len(week), 'timezone': timezone}
     week_result.update(aol_sums(week))
+    week_result['trip'] = week_trip(week)
     model_totals = defaultdict(lambda: {'distanceMeters': 0.0, 'durationSeconds': 0.0, 'drives': 0})
     for record in complete:
       if type(record.get('model')) is str and record['model']:

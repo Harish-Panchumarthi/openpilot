@@ -27,7 +27,7 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 14
+ANALYSIS_VERSION = 15
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
@@ -53,6 +53,15 @@ SMOOTH_MIN_MOVING_S = 300.0  # no score for drives under 5 minutes of moving
 EFFORT_MIN_ANGLE = 10.0  # degrees
 EFFORT_SUSTAIN_S = 0.5
 MAX_CORRECTIONS = 20
+# Lane centering in slow curves: openpilot steering, under about 35 mph, wheel turned at least CENTER_MIN_ANGLE.
+CENTER_MIN_SPEED = 3.0  # m/s
+CENTER_MAX_SPEED = 15.6  # m/s
+CENTER_MIN_ANGLE = 15.0  # degrees
+CENTER_MIN_PROB = 0.5
+CENTER_LANE_WIDTH = (2.4, 4.8)  # m
+CENTER_MAX_SAMPLE_S = 3.0  # qlog model frames are sparse; never credit one longer than this
+CENTER_WIDE_M = 0.3  # sitting this far toward the outside of the curve counts as running wide
+CENTER_MIN_SECONDS = 10.0
 
 
 class TripReport:
@@ -80,6 +89,11 @@ class TripReport:
     self.effort_torque = 0.0
     self.steer_directions = {'tighter': 0, 'wider': 0}
     self.corrections: list[dict] = []  # first MAX_CORRECTIONS curve corrections: direction, speed (m/s), wheel angle (deg)
+    self.angle = 0.0
+    self.center_last = None
+    self.center_s = 0.0
+    self.center_offset_s = 0.0  # seconds x |offset from lane center| (m)
+    self.center_wide_s = 0.0
 
   def drove(self, delta: float, speed: float) -> None:
     if speed > 1.0:
@@ -134,6 +148,31 @@ class TripReport:
                                'angle': round(max(-720.0, min(720.0, angle)), 1)})
     return 'steerTighter' if direction == 'tighter' else 'steerWider'
 
+  def lane(self, stamp: int, left_y: float, right_y: float, left_prob: float, right_prob: float) -> None:
+    """One model frame: the nearest points of the two lane lines next to the car (y to the right, m)."""
+    previous, self.center_last = self.center_last, None
+    if not (self.lat_active and CENTER_MIN_SPEED <= self.speed <= CENTER_MAX_SPEED and math.isfinite(self.angle)
+            and abs(self.angle) >= CENTER_MIN_ANGLE and min(left_prob, right_prob) >= CENTER_MIN_PROB
+            and math.isfinite(left_y) and math.isfinite(right_y)
+            and CENTER_LANE_WIDTH[0] <= right_y - left_y <= CENTER_LANE_WIDTH[1]):
+      return
+    self.center_last = stamp
+    if previous is None or not 0 < (stamp - previous) / 1e9 <= CENTER_MAX_SAMPLE_S:
+      return
+    delta = (stamp - previous) / 1e9
+    offset = -(left_y + right_y) / 2  # where the car sits from the lane center, positive = right
+    self.center_s += delta
+    self.center_offset_s += abs(offset) * delta
+    # A left curve (positive wheel angle) has its outside on the right.
+    if offset * (1 if self.angle > 0 else -1) > 0 and abs(offset) >= CENTER_WIDE_M:
+      self.center_wide_s += delta
+
+  def centering(self) -> dict | None:
+    if self.center_s < CENTER_MIN_SECONDS:
+      return None
+    return {'seconds': round(self.center_s, 1), 'averageOffset': round(self.center_offset_s / self.center_s, 2),
+            'wideShare': round(min(1.0, self.center_wide_s / self.center_s), 2)}
+
   def smoothness(self) -> int | None:
     if self.imu_samples < 100 or self.moving_s < SMOOTH_MIN_MOVING_S:
       return None
@@ -174,7 +213,8 @@ class TripReport:
             'averageGapSeconds': round(self.gap_sum / self.gap_samples, 2) if self.gap_samples >= 20 else None,
             **(self.imu_counts if self.imu_samples else dict.fromkeys(SMOOTH_POINTS)), 'smoothnessScore': self.smoothness(),
             'steerEfforts': self.steer_efforts, 'steerTighter': self.steer_directions['tighter'],
-            'steerWider': self.steer_directions['wider'], 'steerCorrections': list(self.corrections)}
+            'steerWider': self.steer_directions['wider'], 'steerCorrections': list(self.corrections),
+            'curveCentering': self.centering()}
 DISTRACTED_EVENT = 'driverDistracted2'
 UNRESPONSIVE_EVENT = 'driverUnresponsive3'
 LOGS = {'qlog.zst': 'zst', 'qlog.bz2': 'bz2', 'rlog.zst': 'zst', 'rlog.bz2': 'bz2'}
@@ -600,6 +640,10 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
               pass
         elif kind in ('modelV2', 'drivingModelData'):
           model_outputs.append((stamp, bool(getattr(event, kind).big)))
+          if kind == 'modelV2':
+            lines, probs = event.modelV2.laneLines, event.modelV2.laneLineProbs
+            if len(lines) >= 3 and len(probs) >= 3 and len(lines[1].y) and len(lines[2].y):
+              trip.lane(stamp, float(lines[1].y[0]), float(lines[2].y[0]), float(probs[1]), float(probs[2]))
         elif kind == 'carState':
           speed = float(event.carState.vEgo)
           if not math.isfinite(speed) or not -.5 <= speed <= MAX_SPEED_MPS or (last_car is not None and stamp <= last_car):
@@ -617,6 +661,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
               distance += (previous_car[1] + speed) * .5 * delta
               car_pairs += 1
               trip.drove(delta, speed)
+          trip.angle = float(event.carState.steeringAngleDeg)
           correction = trip.steering(stamp, pedals[1], float(event.carState.steeringAngleDeg),
                                      bool(event.carState.leftBlinker or event.carState.rightBlinker),
                                      float(event.carState.steeringTorque))

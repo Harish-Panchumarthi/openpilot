@@ -1812,3 +1812,10 @@ progress { max-width: 100%; accent-color: var(--primary); }
 .gx-restart-needs__list { margin: 0; padding: 0; list-style: none; line-height: 1.5; }
 .gx-restart-needs__note { margin: var(--sp-1) 0 0; color: var(--on-surface-variant); font-size: var(--fs-sm); line-height: 1.5; }
 .gx-restart-needs__button { margin-top: var(--sp-2); width: auto; max-width: 100%; white-space: normal; align-self: flex-start; justify-self: start; }
+
+.gx-home__week-report {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}

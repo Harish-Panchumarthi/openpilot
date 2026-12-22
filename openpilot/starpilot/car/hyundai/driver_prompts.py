@@ -62,15 +62,17 @@ BREAK_EVENT = 'breakReminder'
 SLIPPERY_EVENT = 'slipperyRoad'
 HIGH_BEAM_EVENT = 'dimHighBeams'
 AUTO_HOLD_EVENT = 'autoHoldGo'
+COLLISION_EVENT = 'collisionAheadDisengaged'  # warning only, while openpilot is not engaged
+TIRE_EVENT = 'lowTirePressure'
 TUNE_UPDATED_EVENT = 'steeringTuneUpdated'  # Auto Learn auto-applied a repeated finding while parked
 TUNE_NOTICE_S = 6.0
 EVENT_TYPES = (PASSING_EVENT, RETURN_RIGHT_EVENT, PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT,
                TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
                     REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, TUNE_UPDATED_EVENT, LANE_ENDS_EVENT,
-               MERGING_EVENT, BREAK_EVENT, SLIPPERY_EVENT, HIGH_BEAM_EVENT, AUTO_HOLD_EVENT)
+               MERGING_EVENT, BREAK_EVENT, SLIPPERY_EVENT, HIGH_BEAM_EVENT, AUTO_HOLD_EVENT, COLLISION_EVENT, TIRE_EVENT)
 # Held (not one-shot) alerts: selfdrived clears these as soon as they are no longer returned.
 HELD_EVENT_TYPES = (PARKING_EVENT, BRAKE_TO_STOP_EVENT, SHARP_CURVE_EVENT, TRAFFIC_STOPPED_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT,
-                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT)
+                    REAR_BELT_EVENT, ROUTE_LANE_EVENT, TURN_HELD_EVENT, TURN_BLINDSPOT_EVENT, COLLISION_EVENT)
 
 PASSING_KEY = 'PassingAssist'
 PARKING_KEY = 'ParkingSensorAlerts'
@@ -577,9 +579,10 @@ def attention_filter(alerts: list, attentive: bool, stop_is_late: bool) -> list:
           (alert.event_type in STOP_EVENTS and stop_is_late)]
 
 
-def _alert(text1, text2, size, audible, duration, alert_type, event_type):
+def _alert(text1, text2, size, audible, duration, alert_type, event_type, *, urgent=False):
   from openpilot.selfdrive.selfdrived.events import Alert, AlertStatus, Priority, VisualAlert
-  alert = Alert(text1, text2, AlertStatus.normal, size, Priority.LOW, VisualAlert.none, audible, duration)
+  alert = Alert(text1, text2, AlertStatus.critical if urgent else AlertStatus.normal, size,
+                Priority.HIGH if urgent else Priority.LOW, VisualAlert.none, audible, duration)
   alert.alert_type, alert.event_type = alert_type, event_type
   return alert
 
@@ -605,6 +608,9 @@ class DriverPrompts:
     self.slippery = WetHold()
     self.was_slippery = False
     self.tire_check = WheelTireCheck()
+    from openpilot.starpilot.car.hyundai.road_safety import CollisionWatch, TireAlert
+    self.collision = CollisionWatch()
+    self.tire_alert = TireAlert()
     self.vehicle_status_ns = 0
     self.last_ns = 0
     self.next_refresh_ns = 0
@@ -797,6 +803,19 @@ class DriverPrompts:
     self.last_ns = now_ns
     alerts = []
     try:
+      try:
+        lead = sm['radarState'].leadOne if sm.valid['radarState'] else None
+        watching = (not engaged and CS.canValid and not CS.canTimeout and lead is not None and
+                    CS.gearShifter == car.CarState.GearShifter.drive)
+        if self.collision.update(dt, watching=watching, v_ego=float(CS.vEgo), a_ego=float(CS.aEgo),
+                                 lead_present=bool(lead is not None and lead.present), lead_radar=bool(lead is not None and lead.radar),
+                                 lead_distance=float(lead.dRel) if lead is not None else 0.0,
+                                 lead_rel_speed=float(lead.vRel) if lead is not None else 0.0,
+                                 lead_prob=float(lead.modelProb) if lead is not None else 0.0):
+          alerts.append(_alert("BRAKE!", "Vehicle Ahead Closing Fast", AlertSize.full, AudibleAlert.warningImmediate, .2,
+                               f"{COLLISION_EVENT}/permanent", COLLISION_EVENT, urgent=True))
+      except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        self.collision.reset()
       extras = self._car_extras(sm, now_ns)
       highway = self.highway.update(dt, v_ego=float(CS.vEgo), posted_limit=float(extras.postedSpeedLimit) if extras else 0.0)
       if self.passing_enabled and highway and sm.valid['modelV2'] and sm.valid['radarState'] and CS.canValid and not CS.canTimeout:
@@ -834,7 +853,19 @@ class DriverPrompts:
         ends = merging = 0  # the lane warnings are independent of the other prompts
       if now_ns - self.vehicle_status_ns >= 1_000_000_000:
         # Tires and wipers for the StarPilot app only; saved at most every 10 s.
+        tire_dt = (now_ns - self.vehicle_status_ns) / 1e9 if self.vehicle_status_ns else 0.0
         self.vehicle_status_ns = now_ns
+        try:
+          from openpilot.starpilot.vehicle_status import snapshot
+          fresh = (sm.seen['starpilotCarState'] and sm.valid['starpilotCarState'] and
+                   0 <= now_ns - int(sm.logMonoTime['starpilotCarState']) <= 2_000_000_000)
+          tires = (snapshot(sm['starpilotCarState']) or {}).get('tires') if fresh else None
+          tire_text = self.tire_alert.update(min(tire_dt, 5.0), tires)
+          if tire_text:
+            alerts.append(_alert("Low Tire Pressure", tire_text, AlertSize.mid, AudibleAlert.prompt, PROMPT_DURATION * 2,
+                                 f"{TIRE_EVENT}/warning", TIRE_EVENT))
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+          pass
         try:
           self.vehicle_status.update(sm, now_ns, self.tire_check.result())
         except Exception:
