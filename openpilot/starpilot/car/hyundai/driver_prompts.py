@@ -538,6 +538,45 @@ class StockStopSignWatch:
       return False
 
 
+# Road heads-ups the driver sees for themselves when watching the road: shown only when the driver
+# monitoring camera does not see an attentive driver. Safety and system alerts (parking obstacle, blind
+# spot at a turn, the car's and openpilot's collision warnings) are never held back.
+ATTENTION_GATED = frozenset((BRAKE_TO_STOP_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT, TRAFFIC_STOPPED_EVENT,
+                             SHARP_CURVE_EVENT, LANE_ENDS_EVENT, MERGING_EVENT, HIGH_BEAM_EVENT, AUTO_HOLD_EVENT))
+STOP_EVENTS = frozenset((BRAKE_TO_STOP_EVENT, STOP_SIGN_EVENT, MANUAL_STOP_EVENT))
+ATTENTIVE_AWARENESS_PERCENT = 95  # the camera's awareness drops while the driver looks away
+LATE_STOP_DECEL = 3.0  # m/s^2: a stop this hard to make still warns an attentive driver
+
+
+def driver_attentive(sm) -> bool:
+  """True only while the driver camera sees the driver's face, looking at the road. Unknown is not attentive."""
+  try:
+    if not (sm.seen['driverMonitoringState'] and sm.valid['driverMonitoringState']):
+      return False
+    dm = sm['driverMonitoringState']
+    if dm.activePolicy != 'vision':
+      return False  # wheel-touch monitoring cannot tell where the driver looks
+    vision = dm.visionPolicyState
+    return bool(vision.faceDetected and not vision.isDistracted and vision.awarenessPercent >= ATTENTIVE_AWARENESS_PERCENT)
+  except (AttributeError, KeyError, TypeError, ValueError):
+    return False
+
+
+def late_stop(v_ego: float, distance_m: float | None) -> bool:
+  """Stopping before the line now needs at least LATE_STOP_DECEL."""
+  if distance_m is None or not math.isfinite(distance_m) or not math.isfinite(v_ego) or v_ego <= 0:
+    return False
+  return v_ego ** 2 / (2.0 * max(distance_m, 1.0)) >= LATE_STOP_DECEL
+
+
+def attention_filter(alerts: list, attentive: bool, stop_is_late: bool) -> list:
+  """Drop road heads-ups for an attentive driver, except a stop that is already late."""
+  if not attentive:
+    return alerts
+  return [alert for alert in alerts if getattr(alert, 'event_type', None) not in ATTENTION_GATED or
+          (alert.event_type in STOP_EVENTS and stop_is_late)]
+
+
 def _alert(text1, text2, size, audible, duration, alert_type, event_type):
   from openpilot.selfdrive.selfdrived.events import Alert, AlertStatus, Priority, VisualAlert
   alert = Alert(text1, text2, AlertStatus.normal, size, Priority.LOW, VisualAlert.none, audible, duration)
@@ -900,6 +939,14 @@ class DriverPrompts:
       elif shown == SHARP_CURVE_EVENT:
         alerts.append(_alert("Sharp Curve Ahead", "Slow Down", AlertSize.mid, AudibleAlert.prompt, .2,
                              f"{SHARP_CURVE_EVENT}/warning", SHARP_CURVE_EVENT))
+      distances = []
+      if self.stock_stop is not None and self.stock_stop.light and self.stock_stop.horizon is not None:
+        distances.append(float(self.stock_stop.horizon))
+      if self.stock_stop_sign is not None:
+        sign = stop_sign_distance_now(self.stock_stop_sign.confirmed_ns, self.stock_stop_sign.distance_m, v_ego, now_ns)
+        if sign is not None:
+          distances.append(sign)
+      alerts = attention_filter(alerts, driver_attentive(sm), late_stop(v_ego, min(distances) if distances else None))
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       return []
     return self._steady(alerts, now_ns)
