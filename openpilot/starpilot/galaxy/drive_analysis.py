@@ -27,7 +27,7 @@ MAX_SPEED_MPS = 70.0
 # Route bytes are processed one bounded segment at a time, never concatenated.
 # Admit long recordings above the old 256 MiB cap without unbounded offroad work.
 MAX_ROUTE_COMPRESSED_BYTES = 1024 * 1024 * 1024
-ANALYSIS_VERSION = 13
+ANALYSIS_VERSION = 14
 # Moments worth reviewing: where the driver took over, or a warning fired. Bounded and debounced.
 MAX_MOMENTS = 40
 MOMENT_DEBOUNCE_NS = 10_000_000_000
@@ -651,7 +651,7 @@ def analyze_route(root: Path, route: dict, *, permitted: Callable[[], bool], pre
             moment(stamp, ALERT_MOMENTS[alert], name, index)
           last_alert = alert
         elif kind == 'radarState':
-          trip.lead(bool(event.radarState.leadOne.status), float(event.radarState.leadOne.dRel))
+          trip.lead(bool(event.radarState.leadOne.present), float(event.radarState.leadOne.dRel))
         elif kind == 'starpilotCarState':
           trip.wipers(stamp, bool(event.starpilotCarState.wipersRunning))
           extras = event.starpilotCarState

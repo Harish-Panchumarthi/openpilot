@@ -734,7 +734,7 @@ class DriverPrompts:
                              AudibleAlert.prompt, PROMPT_DURATION, f"{SLIPPERY_EVENT}/warning", SLIPPERY_EVENT))
       self.was_slippery = bool(slippery)
       lead = sm['radarState'].leadOne if sm.valid['radarState'] else None
-      lead_present = bool(lead is not None and lead.status)
+      lead_present = bool(lead is not None and lead.present)
       lead_distance = float(lead.dRel) if lead_present else 0.0
       if self.high_beam.update(dt, high_beam=bool(extras is not None and extras.highBeam), v_ego=float(CS.vEgo),
                                lead_present=lead_present, lead_distance=lead_distance):

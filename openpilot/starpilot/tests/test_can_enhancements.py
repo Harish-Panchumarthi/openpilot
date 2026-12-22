@@ -257,6 +257,22 @@ class SteeringEffortTests(unittest.TestCase):
     self.assertTrue(math.isclose(trip.steer_efforts, 0))
 
 
+class RadarLeadFieldTests(unittest.TestCase):
+  def test_lead_present_is_the_logged_field(self):
+    # radarState leads have 'present', not 'status': reading 'status' raised AttributeError, which stopped every drive's
+    # analysis (1.1.1-1.1.6) and silently skipped the Hyundai high-beam and Auto Hold prompts (1.1.2-1.1.6).
+    from openpilot.cereal import log
+    radar = log.RadarState.new_message()
+    radar.leadOne.present = True
+    self.assertTrue(radar.leadOne.present)
+    with self.assertRaises(AttributeError):
+      _ = radar.leadOne.status
+    root = Path(__file__).resolve().parents[1]
+    for source in ('galaxy/drive_analysis.py', 'car/hyundai/driver_prompts.py'):
+      self.assertNotIn('lead.status', (root / source).read_text())
+      self.assertNotIn('leadOne.status', (root / source).read_text())
+
+
 class VehicleNameTests(unittest.TestCase):
   def test_santa_fe_shows_all_its_model_years(self):
     from openpilot.starpilot.vehicle_selection import platform_label

@@ -99,39 +99,6 @@ def enroll_advanced_features(params, storage) -> tuple[str, ...]:
   return tuple(key for key in ADVANCED_KEYS if _enroll_value(params, storage, f"{ADVANCED_MARKER_DIR}/{key}", key, b"1"))
 
 
-LONG_MARKER_DIR = "openpilot-longitudinal-on-once"
-LONG_KEY = "AlphaLongitudinalEnabled"
-# Only where the owner chose it. On these cars openpilot longitudinal turns the factory radar off, so the
-# car's own Automatic Emergency Braking is lost; another brand on this branch must never get that by default.
-LONG_BRANDS = frozenset(("hyundai",))
-
-
-def _saved_brand(params) -> str | None:
-  """The brand of the last car this comma drove, or None before the first drive."""
-  try:
-    raw = _read_value(Path(params.get_param_path()).absolute() / "CarParamsPersistent")
-  except (FileNotFoundError, OSError, ValueError):
-    return None
-  try:
-    from opendbc.car.structs import CarParams
-    with CarParams.from_bytes(raw) as cp:
-      return str(cp.brand) or None
-  except Exception:  # an unreadable cache is the same as an unknown car
-    return None
-
-
-def enroll_openpilot_longitudinal(params, storage, brand: str | None = None) -> bool:
-  """Switch openpilot longitudinal on once, for the brands in LONG_BRANDS only. True when changed.
-
-  Before the car is known nothing is recorded, so the next startup tries again. Settings can turn it off;
-  the marker keeps that choice. It takes effect at the next drive.
-  """
-  brand = _saved_brand(params) if brand is None else brand
-  if brand not in LONG_BRANDS:
-    return False
-  return _enroll_value(params, storage, LONG_MARKER_DIR, LONG_KEY, b"1")
-
-
 SIGN_MARKER_DIR = "speed-limit-sign-off-once"
 SIGN_KEY = "ShowSpeedLimits"
 

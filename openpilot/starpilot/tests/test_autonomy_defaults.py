@@ -165,37 +165,11 @@ class AdvancedFeatureDefaultsTests(unittest.TestCase):
     self.assertEqual(enrollment.enroll_advanced_features(self.params, self.storage), ())
     self.assertEqual((self.namespace / "CoastDownhills").read_bytes(), b"0")
 
-  def test_longitudinal_never_enabled_for_other_brands(self):
-    for brand in ("toyota", "honda", "gm", "tesla", "ford", "subaru", "mock", ""):
-      self.assertFalse(enrollment.enroll_openpilot_longitudinal(self.params, self.storage, brand=brand))
-    self.assertFalse((self.namespace / enrollment.LONG_KEY).exists())
-
-  def test_longitudinal_waits_for_a_known_car(self):
-    self.assertFalse(enrollment.enroll_openpilot_longitudinal(self.params, self.storage))  # no saved car yet
-    self.assertFalse((self.namespace / enrollment.LONG_KEY).exists())
-    self.assertTrue(enrollment.enroll_openpilot_longitudinal(self.params, self.storage, brand="hyundai"))
-    self.assertEqual((self.namespace / enrollment.LONG_KEY).read_bytes(), b"1")
-
-  def test_longitudinal_switched_on_once_for_hyundai(self):
-    (self.namespace / enrollment.LONG_KEY).write_bytes(b"0")
-    self.assertTrue(enrollment.enroll_openpilot_longitudinal(self.params, self.storage, brand="hyundai"))
-    (self.namespace / enrollment.LONG_KEY).write_bytes(b"0")  # the driver turns it off in Settings
-    self.assertFalse(enrollment.enroll_openpilot_longitudinal(self.params, self.storage, brand="hyundai"))
-    self.assertEqual((self.namespace / enrollment.LONG_KEY).read_bytes(), b"0")
-
-  def test_saved_brand_reads_last_car(self):
-    from opendbc.car.structs import CarParams
-    msg = CarParams.new_message()
-    msg.brand = "hyundai"
-    (self.namespace / "CarParamsPersistent").write_bytes(msg.to_bytes())
-    self.assertEqual(enrollment._saved_brand(self.params), "hyundai")
-    (self.namespace / "CarParamsPersistent").write_bytes(b"\x00garbage")
-    self.assertIsNone(enrollment._saved_brand(self.params))
-
-  def test_manager_runs_both(self):
+  def test_manager_runs_advanced_features_but_never_switches_longitudinal(self):
+    # openpilot longitudinal turns the car's own emergency braking off; only the driver may switch it on.
     manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
     self.assertIn("enroll_advanced_features(params, starpilot_storage_root())", manager)
-    self.assertIn("enroll_openpilot_longitudinal(params, starpilot_storage_root())", manager)
+    self.assertNotIn("AlphaLongitudinalEnabled", (Path(enrollment.__file__)).read_text())
 
 
 if __name__ == "__main__":
