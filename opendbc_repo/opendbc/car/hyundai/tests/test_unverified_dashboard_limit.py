@@ -200,6 +200,7 @@ def test_interface_feeds_isolated_sources_before_carstate(monkeypatch):
           unverified_dashboard_limit=source, finalize_blended_cancel=lambda ret: None)
   ci = CarInterface.__new__(CarInterface)
   ci.CS, ci.CC = cs, None
+  ci.CP = NS(carFingerprint="HYUNDAI_SONATA")  # not the refresh Elantra, which has its own camera source
   monkeypatch.setattr(CarInterfaceBase, "update", lambda self, packets: seen.append(("controls", packets)) or "ret")
   packets = [(SEC, [(1342, b"\x00" * 6, 2)])]
   assert ci.update(iter(packets)) == "ret"

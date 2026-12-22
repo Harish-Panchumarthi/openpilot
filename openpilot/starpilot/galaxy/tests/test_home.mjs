@@ -172,12 +172,13 @@ globalThis.document = { hidden: true, addEventListener: (name, fn) => listeners.
   removeEventListener: (name, fn) => { if (listeners.get(name) === fn) listeners.delete(name) } }
 globalThis.fetch = async (url) => {
   requested.push(url)
-  return { ok: true, status: 200, json: async () => url.includes("monitor") ? monitor : url.includes("models") ? model :
+  return { ok: true, status: 200, json: async () => url.includes("summary") ? monitor : url.includes("models") ? model :
     url.includes("drives") ? drives : software }
 }
 const page = { mode: "local", monitor: { snapshot: null, status: "idle", error: "" },
   model: { data: null, status: "idle", error: "" }, software: { data: null, status: "idle", error: "" },
   drives: { data: null, status: "idle", error: "", busy: false },
+  vehicleStatus: { data: null, status: "idle", error: "" },
   unauthorized() { throw new Error("unexpected revocation") } }
 for (const [name, method] of Object.entries(Home.methods)) page[name] = method.bind(page)
 Home.created.call(page)
@@ -186,7 +187,8 @@ assert.equal(requested.length, 0, "hidden mount must not fetch")
 document.hidden = false
 listeners.get("visibilitychange")()
 for (let i = 0; i < 12; i++) await Promise.resolve()
-assert.deepEqual(new Set(requested), new Set(["./api/system/monitor", "./api/models/status", "./api/software/status?history=0", "./api/drives/stats?timezone=" + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")]))
+assert.deepEqual(new Set(requested), new Set(["./api/system/summary", "./api/models/status", "./api/software/status?history=0", "./api/drives/stats?timezone=" + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
+  "./api/vehicle/status"]))
 assert.equal(homeSummary(page.monitor, page.model, page.software).model.variant, "Small")
 assert.equal(homeSummary(page.monitor, page.model, page.software).software.update, "None reported")
 assert.equal(driveSummary(page.drives).totals.distance, "12.0 km")
@@ -210,17 +212,18 @@ globalThis.fetch = (url, options) => new Promise((resolve) => pending.push({ url
 const revokedPage = { mode: "local", monitor: { snapshot: null, status: "idle", error: "" },
   model: { data: null, status: "idle", error: "" }, software: { data: null, status: "idle", error: "" },
   drives: { data: null, status: "idle", error: "", busy: false },
+  vehicleStatus: { data: null, status: "idle", error: "" },
   unauthorized() { revoked++ } }
 for (const [name, method] of Object.entries(Home.methods)) revokedPage[name] = method.bind(revokedPage)
 Home.created.call(revokedPage)
 document.hidden = false
 Home.mounted.call(revokedPage)
-assert.equal(pending.length, 4)
+assert.equal(pending.length, 5)  // four Home sources and the vehicle status card
 pending.find((entry) => entry.url.includes("software")).resolve({ ok: false, status: 401 })
 for (let i = 0; i < 12; i++) await Promise.resolve()
 assert.equal(revoked, 1)
 assert.equal(pending.every((entry) => entry.signal.aborted), true)
-pending.find((entry) => entry.url.includes("monitor")).resolve({ ok: true, status: 200, json: async () => monitor })
+pending.find((entry) => entry.url.includes("summary")).resolve({ ok: true, status: 200, json: async () => monitor })
 pending.find((entry) => entry.url.includes("models")).resolve({ ok: true, status: 200, json: async () => model })
 pending.find((entry) => entry.url.includes("drives")).resolve({ ok: true, status: 200, json: async () => drives })
 for (let i = 0; i < 12; i++) await Promise.resolve()

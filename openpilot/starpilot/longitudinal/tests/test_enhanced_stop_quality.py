@@ -8,7 +8,7 @@ from unittest.mock import patch
 from openpilot.starpilot.longitudinal import enhanced_stop
 from openpilot.starpilot.longitudinal.enhanced_stop import (
   LATE_LIGHT_ALERT_NS, LATE_LIGHT_DECEL_MPS2, MODEL_APPROACH_DECEL, SMOOTH_FINISH_DECEL, SMOOTH_FINISH_TAPER_M, STOP_KIND_LIGHT,
-  EnhancedStop, StopFrame, approach_ceiling, late_light, required_stop_decel, vehicle_tune,
+  EnhancedStop, StopFrame, taper_ceiling, late_light, required_stop_decel, vehicle_tune,
 )
 from openpilot.starpilot.longitudinal.enhanced_stop_alert import late_stop_alert_active
 from openpilot.starpilot.longitudinal.missed_stop import StopContext, classify
@@ -162,8 +162,8 @@ class SmoothFinishTests(unittest.TestCase):
       previous = None
       for step in range(0, 6001):
         remaining = step * .01
-        default = approach_ceiling(decel, remaining)
-        smooth = approach_ceiling(decel, remaining, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
+        default = taper_ceiling(decel, remaining)
+        smooth = taper_ceiling(decel, remaining, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
         self.assertLessEqual(smooth, default + 1e-12)
         if 0 < remaining <= SMOOTH_FINISH_TAPER_M:
           self.assertLess(smooth, default)
@@ -171,15 +171,15 @@ class SmoothFinishTests(unittest.TestCase):
         if previous is not None:
           self.assertLess(abs(smooth - previous), .1)  # no step at the taper boundary
         previous = smooth
-      below = approach_ceiling(decel, SMOOTH_FINISH_TAPER_M - 1e-9, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
-      above = approach_ceiling(decel, SMOOTH_FINISH_TAPER_M + 1e-9, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
+      below = taper_ceiling(decel, SMOOTH_FINISH_TAPER_M - 1e-9, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
+      above = taper_ceiling(decel, SMOOTH_FINISH_TAPER_M + 1e-9, SMOOTH_FINISH_TAPER_M, SMOOTH_FINISH_DECEL)
       self.assertAlmostEqual(below, above, places=6)
 
   def test_disabled_taper_is_exactly_the_legacy_formula(self):
     for remaining in (-3., 0., .1, 5., 10., 37.5):
-      self.assertEqual(approach_ceiling(.65, remaining), math.sqrt(2 * .65 * max(0, remaining)))
-      self.assertEqual(approach_ceiling(.65, remaining, 0., SMOOTH_FINISH_DECEL), math.sqrt(2 * .65 * max(0, remaining)))
-      self.assertEqual(approach_ceiling(.65, remaining, 10., .9), math.sqrt(2 * .65 * max(0, remaining)))  # never raises it
+      self.assertEqual(taper_ceiling(.65, remaining), math.sqrt(2 * .65 * max(0, remaining)))
+      self.assertEqual(taper_ceiling(.65, remaining, 0., SMOOTH_FINISH_DECEL), math.sqrt(2 * .65 * max(0, remaining)))
+      self.assertEqual(taper_ceiling(.65, remaining, 10., .9), math.sqrt(2 * .65 * max(0, remaining)))  # never raises it
 
   def sample(self):
     speeds = [max(0., 13. - .06 * tick) for tick in range(260)]

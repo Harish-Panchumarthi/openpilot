@@ -2,9 +2,16 @@
 
 import bisect
 import math
+from enum import Enum, auto
 from statistics import median
 
 from openpilot.selfdrive.modeld.constants import ModelConstants
+
+class LaneEvidence(Enum):
+  UNAVAILABLE = auto()
+  WIDTH_DIP = auto()  # a real lane, momentarily narrower than the minimum
+  AVAILABLE = auto()
+
 
 # Below this the model is not really seeing the outer line; its position is a guess.
 FAINT_LINE_PROB = 0.2
@@ -146,33 +153,37 @@ def opening_pocket_distance(model, direction: int, minimum_width_m: float) -> fl
 
 
 def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bool:
+  return adjacent_lane_evidence(model, direction, minimum_width_m) is LaneEvidence.AVAILABLE
+
+
+def adjacent_lane_evidence(model, direction: int, minimum_width_m: float) -> LaneEvidence:
   """Compare the median adjacent width just ahead with the saved minimum."""
   try:
     if not math.isfinite(minimum_width_m) or not 0 <= minimum_width_m <= 4.572 or direction not in (-1, 1):
-      return False
+      return LaneEvidence.UNAVAILABLE
     inner, outer, edge = ((1, 0, 0) if direction == -1 else (2, 3, 1))
     if (len(model.laneLines) != 4 or len(model.roadEdges) != 2 or len(model.laneLineProbs) != 4 or
         len(model.laneLineStds) != 4 or len(model.roadEdgeStds) != 2):
-      return False
+      return LaneEvidence.UNAVAILABLE
     if (not all(math.isfinite(value) and 0 <= value <= 1 for value in model.laneLineProbs) or
         not all(math.isfinite(value) and value >= 0 for value in list(model.laneLineStds) + list(model.roadEdgeStds))):
-      return False
+      return LaneEvidence.UNAVAILABLE
     inner_points = _points(model.laneLines[inner])
     outer_points = _points(model.laneLines[outer])
     edge_points = _points(model.roadEdges[edge])
     if inner_points is None or outer_points is None or edge_points is None:
-      return False
+      return LaneEvidence.UNAVAILABLE
     speed = _speed(model)
     window = min(_window_m(speed), inner_points[0][-1])
     if window <= WINDOW_START_M:
-      return False
+      return LaneEvidence.UNAVAILABLE
     # Evenly spaced in distance, so the median means "over most of the road the change will use".
     step = (window - WINDOW_START_M) / (WINDOW_SAMPLES - 1)
     near = [(x, _at(inner_points, x)) for x in (WINDOW_START_M + i * step for i in range(WINDOW_SAMPLES))]
     lane_distances = [abs(y - _at(outer_points, x)) for x, y in near]
     edge_distances = [abs(y - _at(edge_points, x)) for x, y in near]
     if not all(math.isfinite(value) for value in lane_distances + edge_distances):
-      return False
+      return LaneEvidence.UNAVAILABLE
     width = median(lane_distances)
     edge_width = median(edge_distances)
     faint_outer = model.laneLineProbs[outer] < FAINT_LINE_PROB
@@ -189,13 +200,15 @@ def adjacent_lane_available(model, direction: int, minimum_width_m: float) -> bo
     elif faint_outer and edge_width < width + FAINT_LINE_EDGE_MARGIN_M:
       width = 0.0
     if width >= minimum_width_m:
-      return True
-    return (speed is not None and speed <= POCKET_MAX_SPEED and
-            model.laneLineProbs[inner] >= POCKET_MIN_LINE_PROB and model.laneLineProbs[outer] >= POCKET_MIN_LINE_PROB and
-            _opening_pocket(inner_points, outer_points, edge_points, speed,
-                            max(minimum_width_m, MIN_LANE_CHANGE_WIDTH_M)) is not None)
+      return LaneEvidence.AVAILABLE
+    if (speed is not None and speed <= POCKET_MAX_SPEED and
+        model.laneLineProbs[inner] >= POCKET_MIN_LINE_PROB and model.laneLineProbs[outer] >= POCKET_MIN_LINE_PROB and
+        _opening_pocket(inner_points, outer_points, edge_points, speed,
+                        max(minimum_width_m, MIN_LANE_CHANGE_WIDTH_M)) is not None):
+      return LaneEvidence.AVAILABLE
+    return LaneEvidence.WIDTH_DIP if width > 0 else LaneEvidence.UNAVAILABLE
   except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
-    return False
+    return LaneEvidence.UNAVAILABLE
 
 
 class LaneAvailabilityDebouncer:

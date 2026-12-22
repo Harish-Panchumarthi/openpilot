@@ -23,6 +23,7 @@ class DesireHelper:
     self.lane_change_performed = False
     self.desire = log.Desire.none
     self.pre_lane_change_timer = 0.0
+    self.width_dip_used = False
     self.auto_signal_blocked = False
     self.last_signal_direction = LaneChangeDirection.none
     self.auto_status = "manualRequired"
@@ -56,8 +57,8 @@ class DesireHelper:
     from openpilot.starpilot.lateral.turn_pocket import POCKET_MIN_SPEED_MPS
     return max(MINIMUM_SPEED_MPS, self.policy.minimum_speed_mps, POCKET_MIN_SPEED_MPS)
 
-  def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, engaged=False, navigation_turn=False, route_turn=False,
-             lane_available=True, lane_pending=False, pocket=False):
+  def update(self, carstate, lateral_active, lane_change_prob, *, auto_evidence=False, width_dip=False, engaged=False,
+             navigation_turn=False, route_turn=False, lane_available=True, lane_pending=False, pocket=False):
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     if not carstate.leftBlinker and not carstate.rightBlinker:
@@ -108,13 +109,18 @@ class DesireHelper:
 
         blindspot_detected = ((carstate.leftBlindspot and self.lane_change_direction == LaneChangeDirection.left) or
                               (carstate.rightBlindspot and self.lane_change_direction == LaneChangeDirection.right))
-        if not (self.policy.auto_lane_change and engaged and auto_evidence and not blindspot_detected and
-                not self.auto_signal_blocked):
-          self.pre_lane_change_timer = 0.0
-        else:
+        auto_allowed = self.policy.auto_lane_change and engaged and not blindspot_detected and not self.auto_signal_blocked
+        # One valid-width dip can pause a countdown. A qualifying frame is still required to start.
+        pause_for_width = auto_allowed and width_dip and self.pre_lane_change_timer > 0 and not self.width_dip_used
+        if auto_allowed and auto_evidence:
+          if self.pre_lane_change_timer == 0:
+            self.width_dip_used = False
           self.pre_lane_change_timer += DT_MDL
-        auto_ready = (self.policy.auto_lane_change and engaged and auto_evidence and not self.auto_signal_blocked and
-                      self.pre_lane_change_timer >= self.policy.auto_delay_s)
+        elif pause_for_width:
+          self.width_dip_used = True
+        else:
+          self.pre_lane_change_timer = 0.0
+        auto_ready = auto_allowed and auto_evidence and self.pre_lane_change_timer >= self.policy.auto_delay_s
         auto_waits = self.policy.auto_lane_change and engaged and not self.auto_signal_blocked
         # A nudge while the change can't start yet (no lane, or a car in the blind spot) is kept for this signal.
         if torque_applied and (not lane_available or blindspot_detected):
@@ -122,10 +128,11 @@ class DesireHelper:
         if blindspot_detected:
           self.auto_status = "blindspotWaiting" if (self.nudge_armed or auto_waits) else "blindspotBlocked"
         elif self.policy.auto_lane_change and engaged:
-          self.auto_status = "waitingForDelay" if auto_evidence and not self.auto_signal_blocked else "laneUnavailable"
+          self.auto_status = "waitingForDelay" if auto_allowed and (auto_evidence or pause_for_width) else "laneUnavailable"
         # Tell the driver why a nudge is ignored instead of the usual "steer to confirm" prompt.
-        # While a new signal's lane is still being confirmed, keep quiet rather than flash "No Lane".
-        if not blindspot_detected and not lane_available and not lane_pending and not auto_ready:
+        # While a new signal's lane is still being confirmed, or the countdown is paused through one
+        # width dip, keep quiet rather than flash "No Lane".
+        if not blindspot_detected and not lane_available and not lane_pending and not auto_ready and not pause_for_width:
           self.auto_status = "noLaneWaiting" if (self.nudge_armed or auto_waits) else "noLane"
         if pocket and not blindspot_detected and not lane_available and not auto_ready:
           self.auto_status = "pocketAhead"  # turn-pocket mode: waiting for the pocket to open beside the car

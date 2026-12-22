@@ -90,7 +90,7 @@ class PlausibilityFilter:
 
 
 def select_raw(readings, sample_ns: int) -> tuple[int | None, int]:
-  """First fresh reading in the cluster's 1-252 limit range, best source first, as in hyundai_can_sign."""
+  """First fresh reading in the cluster's 1-252 limit range, best source first, as in hyundai_can_best_sign."""
   for raw, valid_until_ns in readings:
     if valid_until_ns > sample_ns and 1 <= raw <= 252:
       return raw, valid_until_ns
