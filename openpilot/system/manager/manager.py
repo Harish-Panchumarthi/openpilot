@@ -67,8 +67,8 @@ def manager_init() -> None:
   except (OSError, ValueError):
     cloudlog.warning('Turn initiation default enrollment interrupted; retrying at next startup')
   from openpilot.starpilot.autonomy_defaults import (
-    enroll_advanced_features, enroll_autonomy_defaults, enroll_custom_features, enroll_hidden_speed_limit_sign,
-    enroll_set_speed_priority, enroll_stop_offset,
+    enroll_advanced_features, enroll_autonomy_defaults, enroll_conditional_experimental, enroll_custom_features,
+    enroll_hidden_speed_limit_sign, enroll_set_speed_priority, enroll_stop_offset,
   )
   try:
     enroll_autonomy_defaults(params, starpilot_storage_root())
@@ -77,6 +77,7 @@ def manager_init() -> None:
     enroll_set_speed_priority(params, starpilot_storage_root())
     enroll_custom_features(params, starpilot_storage_root())
     enroll_advanced_features(params, starpilot_storage_root())
+    enroll_conditional_experimental(params, starpilot_storage_root())
   except (OSError, ValueError):
     cloudlog.warning('Autonomy default enrollment interrupted; retrying at next startup')
   from openpilot.starpilot.connect.provider import activate_at_boot

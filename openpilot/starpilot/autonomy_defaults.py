@@ -99,6 +99,58 @@ def enroll_advanced_features(params, storage) -> tuple[str, ...]:
   return tuple(key for key in ADVANCED_KEYS if _enroll_value(params, storage, f"{ADVANCED_MARKER_DIR}/{key}", key, b"1"))
 
 
+CEM_MARKER_DIR = "conditional-experimental-once"
+
+
+def enroll_conditional_experimental(params, storage) -> bool:
+  """Hold the set speed on an open road: "stock" mode becomes Conditional Experimental once. True when changed.
+
+  With "stock" and the Experimental Mode default (on), the driving model chose the speed all drive and wandered
+  well under the set speed with nothing ahead (2026-12-21 logs: set 42 mph, 32-38 mph). Conditional Experimental
+  cruises at the set speed and hands speed to the model only for lights, stop signs and slower or stopped cars.
+  Experimental Mode is switched off with it, so whenever the conditional decision is unavailable the car cruises.
+  A driver who already picked a conditional mode keeps it; Settings can change it back and the marker keeps that.
+  An unreadable or invalid saved choice is left alone and tried again at the next startup.
+  """
+  from openpilot.starpilot.conditional_mode.actions import commit_mode
+  from openpilot.starpilot.conditional_mode.policy import ModeChoice
+  from openpilot.starpilot.conditional_mode.preferences import (
+    PreferenceError, SavedPreferences, decode_preferences, encode_preferences,
+  )
+  from openpilot.starpilot.conditional_mode.runtime_settings import read_mode_sources
+  from openpilot.starpilot.saved_source import read_saved
+
+  namespace, storage = Path(params.get_param_path()).absolute(), Path(storage).absolute()
+  _outside_params(namespace, storage)
+  marker_dir = storage / CEM_MARKER_DIR
+  marker = marker_dir / f"{digest(str(namespace).encode())}.json"
+  if marker.exists():
+    return False
+  # commit_mode takes the settings lock itself, so this runs outside _params_lock.
+  (document, readable), (baseline, baseline_readable), (safe, safe_readable) = read_mode_sources(params)
+  units, units_readable = read_saved(params, "IsMetric", 8)
+  if not (readable and baseline_readable and safe_readable and units_readable):
+    return False
+  try:
+    preferences = SavedPreferences() if document is None else decode_preferences(document)
+  except PreferenceError:
+    return False
+  changed = False
+  if preferences.mode is ModeChoice.STOCK:
+    raw = encode_preferences(replace(preferences, mode=ModeChoice.CEM))
+    result = commit_mode(params, raw, b"0", expected=document, expected_baseline=baseline,
+                         expected_units=units, expected_safe=safe, authorized=lambda: True)
+    if not result.verified:
+      return False
+    changed = True
+  new_directory = not marker_dir.exists()
+  _private_dir(marker_dir)
+  if new_directory:
+    _fsync_dir(storage)
+  _atomic_write(marker, canonical_json({"version": VERSION, "namespace": str(namespace), "changed": changed}))
+  return changed
+
+
 SIGN_MARKER_DIR = "speed-limit-sign-off-once"
 SIGN_KEY = "ShowSpeedLimits"
 

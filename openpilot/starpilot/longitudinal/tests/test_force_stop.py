@@ -584,6 +584,57 @@ class ForceStopTests(unittest.TestCase):
     first = self.owner.step(frame(0, speed_mps=0., horizon_m=30., standstill=True, raw_model_stopped=True, resume_requested=True), self.tune)
     self.assertFalse(first.resume_override)
 
+  # Stopped for a light behind a car the light detector places past the stop line (stop_before_lead), as in the
+  # 2026-12-21 drive: that car does not veto the hold, so only the hold's own release lets the car go.
+  def _at_light(self, tick, **changes):
+    values = dict(speed_mps=0., horizon_m=30., standstill=True, stop_before_lead=True, lead_present=True,
+                  lead_distance_m=7.5, lead_speed_mps=0.)
+    values.update(changes)
+    return frame(tick, **values)
+
+  def _held_at_light(self, **changes):
+    for tick in range(15):
+      self.owner.step(frame(tick, horizon_m=30., stop_before_lead=True, lead_present=True, lead_distance_m=12.,
+                            lead_speed_mps=0., **changes), self.tune)
+    self.assertTrue(self.owner.step(self._at_light(15, **changes), self.tune).manual_hold)
+
+  def test_light_hold_lets_go_when_the_car_ahead_drives_off(self):
+    self._held_at_light()
+    self.assertTrue(self.owner.step(self._at_light(16, lead_distance_m=7.7, lead_speed_mps=.9), self.tune).manual_hold)
+    gone = self.owner.step(self._at_light(17, lead_distance_m=9.4, lead_speed_mps=1.65), self.tune)
+    self.assertFalse(gone.manual_hold)
+    self.assertFalse(gone.forcing)
+    self.assertFalse(gone.should_stop)
+
+  def test_light_hold_keeps_waiting_for_slow_far_or_absent_leads(self):
+    for lead in ({'lead_distance_m': 8., 'lead_speed_mps': 1.0},
+                 {'lead_distance_m': 40., 'lead_speed_mps': 5.},
+                 {'lead_present': False, 'lead_distance_m': 8., 'lead_speed_mps': 5.}):
+      with self.subTest(lead=lead):
+        self.owner.reset()
+        self._held_at_light()
+        for tick in range(16, 54):  # inside the 2 s hold
+          self.assertTrue(self.owner.step(self._at_light(tick, **lead), self.tune).manual_hold)
+
+  def test_always_hold_ignores_a_departing_lead(self):
+    self._held_at_light(always_hold=True)
+    for tick in range(16, 120):
+      plan = self.owner.step(self._at_light(tick, lead_distance_m=9., lead_speed_mps=3., always_hold=True), self.tune)
+      self.assertTrue(plan.manual_hold)
+
+  def test_stop_sign_hold_ignores_a_departing_lead(self):
+    tune = vehicle_tune('KIA_CARNIVAL_HEV_4TH_GEN')
+    carnival = EnhancedStop()
+    for tick in range(11):
+      carnival.step(frame(tick, horizon_m=55.), tune)
+    for tick, horizon in ((11, 48.), (12, 49.)):
+      carnival.step(frame(tick, horizon_m=horizon, sign=True, dashboard_sign=True), tune)
+    self.assertTrue(carnival.step(frame(13, speed_mps=0., standstill=True, sign=True, dashboard_sign=True), tune).manual_hold)
+    plan = carnival.step(frame(14, speed_mps=0., standstill=True, sign=True, dashboard_sign=True, lead_present=True,
+                               lead_distance_m=9., lead_speed_mps=3.), tune)
+    self.assertTrue(plan.manual_hold)
+
+
 def preview_frame(tick, **changes):
   return replace(frame(tick, speed_mps=4.0, horizon_m=30.0, raw_model_stopped=True), **changes)
 

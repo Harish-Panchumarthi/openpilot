@@ -9,6 +9,12 @@ from openpilot.starpilot.longitudinal.enhanced_stop_braking import STOP_RESERVE_
 
 STANDSTILL_HOLD_NS = 2_000_000_000
 STANDSTILL_CLEAR_NS = 750_000_000
+# Held at a light behind a car: that car driving off means the light changed, so the hold lets go then instead
+# of waiting out STANDSTILL_HOLD_NS (2026-12-21 drive: the lead was at 7 mph before the 2 s ran out and the driver
+# pressed the gas). Stop signs and Always Hold keep their own release; the planner and the model's stop still
+# decide whether to go, as they do after the timed release.
+LEAD_GO_MAX_M = 15.0
+LEAD_GO_MIN_MPS = 1.5
 STOP_COMMIT_TIME_S = .5
 SIGN_CONFIRM_STEP_S = 2 * DT_MDL
 SIGN_MAX_SPEED_MPS = 17.88
@@ -404,8 +410,10 @@ class EnhancedStop:
         self.standstill_clear_ns = 0
       elif not self.standstill_clear_ns:
         self.standstill_clear_ns = now
+    lead_departed = (frame.lead_present and 0.0 < frame.lead_distance_m <= LEAD_GO_MAX_M and
+                     frame.lead_speed_mps >= LEAD_GO_MIN_MPS)
     hold_expired = self.standstill_reason not in (None, 'sign', 'manual') and (
-      now - self.standstill_since_ns >= STANDSTILL_HOLD_NS or
+      now - self.standstill_since_ns >= STANDSTILL_HOLD_NS or lead_departed or
       self.standstill_clear_ns > 0 and now - self.standstill_clear_ns >= STANDSTILL_CLEAR_NS)
     if held_before and frame.standstill and frame.resume_requested:
       self.resume_until_ns = now + 6_000_000_000

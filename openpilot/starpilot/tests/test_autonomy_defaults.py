@@ -172,5 +172,65 @@ class AdvancedFeatureDefaultsTests(unittest.TestCase):
     self.assertNotIn("AlphaLongitudinalEnabled", (Path(enrollment.__file__)).read_text())
 
 
+
+class KeyedParams:
+  """Params paths the conditional-mode writers use: <root>/d/<key>, with the settings lock at <root>/.lock."""
+  def __init__(self, namespace):
+    self.namespace = namespace
+
+  def get_param_path(self, key=None):
+    return str(self.namespace if key is None else self.namespace / key)
+
+
+class ConditionalExperimentalDefaultTests(unittest.TestCase):
+  def setUp(self):
+    temporary = tempfile.TemporaryDirectory()
+    self.addCleanup(temporary.cleanup)
+    root = Path(temporary.name)
+    self.namespace = root / "params" / "d"
+    self.namespace.mkdir(parents=True)
+    self.params = KeyedParams(self.namespace)
+    self.storage = root / "storage"
+
+  def mode(self):
+    from openpilot.starpilot.conditional_mode.actions import DOCUMENT_KEY
+    from openpilot.starpilot.conditional_mode.preferences import decode_preferences
+    return decode_preferences((self.namespace / DOCUMENT_KEY).read_bytes()).mode
+
+  def save(self, mode):
+    from dataclasses import replace
+    from openpilot.starpilot.conditional_mode.actions import DOCUMENT_KEY
+    from openpilot.starpilot.conditional_mode.preferences import SavedPreferences, encode_preferences
+    (self.namespace / DOCUMENT_KEY).write_bytes(encode_preferences(replace(SavedPreferences(), mode=mode)))
+
+  def test_stock_with_experimental_on_becomes_conditional_once(self):
+    from openpilot.starpilot.conditional_mode.policy import ModeChoice
+    (self.namespace / "ExperimentalMode").write_bytes(b"1")  # the default: the model chose the speed all drive
+    self.assertTrue(enrollment.enroll_conditional_experimental(self.params, self.storage))
+    self.assertIs(self.mode(), ModeChoice.CEM)
+    self.assertEqual((self.namespace / "ExperimentalMode").read_bytes(), b"0")
+    self.save(ModeChoice.STOCK)  # the driver picks stock again in Settings
+    self.assertFalse(enrollment.enroll_conditional_experimental(self.params, self.storage))
+    self.assertIs(self.mode(), ModeChoice.STOCK)
+
+  def test_a_conditional_choice_is_kept(self):
+    from openpilot.starpilot.conditional_mode.policy import ModeChoice
+    self.save(ModeChoice.CCM)
+    (self.namespace / "ExperimentalMode").write_bytes(b"1")
+    self.assertFalse(enrollment.enroll_conditional_experimental(self.params, self.storage))
+    self.assertIs(self.mode(), ModeChoice.CCM)
+    self.assertEqual((self.namespace / "ExperimentalMode").read_bytes(), b"1")
+
+  def test_an_invalid_saved_choice_is_left_alone_and_retried(self):
+    from openpilot.starpilot.conditional_mode.actions import DOCUMENT_KEY
+    (self.namespace / DOCUMENT_KEY).write_bytes(b"{broken")
+    self.assertFalse(enrollment.enroll_conditional_experimental(self.params, self.storage))
+    self.assertEqual((self.namespace / DOCUMENT_KEY).read_bytes(), b"{broken")
+    self.assertFalse((self.storage / enrollment.CEM_MARKER_DIR).exists())
+
+  def test_manager_runs_it(self):
+    manager = (Path(__file__).resolve().parents[2] / "system" / "manager" / "manager.py").read_text()
+    self.assertIn("enroll_conditional_experimental(params, starpilot_storage_root())", manager)
+
 if __name__ == "__main__":
   unittest.main()
